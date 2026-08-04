@@ -1,18 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { QRCodeSVG } from 'qrcode.react';
 import YouTube, { YouTubeEvent, YouTubeProps } from 'react-youtube';
 import { ListMusic, MonitorSmartphone, Mic2 } from 'lucide-react';
+import { RealtimeChannel } from '@supabase/supabase-js';
 
 export default function TvDisplay() {
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string>('');
   
+  // Restored to your original null state!
   const [currentVideoId, setCurrentVideoId] = useState<string | null>(null); 
+  
+  const playerRef = useRef<any>(null);
 
   useEffect(() => {
+    let roomChannel: RealtimeChannel;
+
     async function initializeRoom() {
       const pin = Math.floor(1000 + Math.random() * 9000).toString();
       
@@ -27,9 +33,41 @@ export default function TvDisplay() {
 
       setRoomCode(pin);
       setQrUrl(`${window.location.origin}/remote?room=${pin}`);
+
+      // Set up the listener for the remote control broadcasts
+      roomChannel = supabase.channel(`room:${pin}`);
+      
+      roomChannel
+        .on('broadcast', { event: 'player-control' }, (payload) => {
+          console.log("Command received from phone:", payload.payload);
+          
+          const { action, value } = payload.payload;
+          
+          if (!playerRef.current) return;
+
+          switch (action) {
+            case 'play':
+              playerRef.current.playVideo();
+              break;
+            case 'pause':
+              playerRef.current.pauseVideo();
+              break;
+            case 'volume':
+              playerRef.current.setVolume(value);
+              break;
+          }
+        })
+        .subscribe();
     }
 
     initializeRoom();
+
+    // Correctly placed cleanup function!
+    return () => {
+      if (roomChannel) {
+        supabase.removeChannel(roomChannel);
+      }
+    };
   }, []);
 
   const playerOpts: YouTubeProps['opts'] = {
@@ -45,6 +83,8 @@ export default function TvDisplay() {
 
   const onPlayerReady = (event: YouTubeEvent) => {
     console.log('Player is ready', event.target);
+    playerRef.current = event.target;
+    playerRef.current.setVolume(100);
   };
 
   if (!roomCode) {

@@ -1,0 +1,313 @@
+'use client';
+
+import { useEffect, useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { supabase } from '@/lib/supabase';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, SkipBack, Mic2, Volume2, User, Edit2 } from 'lucide-react';
+import { RealtimeChannel } from '@supabase/supabase-js';
+
+type Tab = 'search' | 'queue' | 'player';
+
+function RemoteContent() {
+  const searchParams = useSearchParams();
+  const roomCode = searchParams.get('room');
+  
+  const [channel, setChannel] = useState<RealtimeChannel | null>(null);
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [volume, setVolume] = useState(100);
+  const [activeTab, setActiveTab] = useState<Tab>('search');
+  
+  const [userName, setUserName] = useState('');
+  const [isNameSet, setIsNameSet] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+
+  useEffect(() => {
+    const savedName = localStorage.getItem('karakuki_name');
+    if (savedName) {
+      setUserName(savedName);
+      setIsNameSet(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!roomCode) return;
+
+    const roomChannel = supabase.channel(`room:${roomCode}`);
+    
+    roomChannel
+      .subscribe((eventStatus) => {
+        if (eventStatus === 'SUBSCRIBED') {
+          console.log(`Successfully joined room ${roomCode}`);
+          setChannel(roomChannel);
+          setStatus('connected');
+        } else if (eventStatus === 'CHANNEL_ERROR') {
+          setStatus('error');
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(roomChannel);
+    };
+  }, [roomCode]);
+
+  const handleSaveName = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (userName.trim().length > 0) {
+      const finalName = userName.trim();
+      localStorage.setItem('karakuki_name', finalName);
+      setUserName(finalName);
+      setIsNameSet(true);
+      setIsEditing(false); 
+    }
+  };
+
+  const handleCancelEdit = () => {
+    const savedName = localStorage.getItem('karakuki_name');
+    if (savedName) {
+      setUserName(savedName);
+      setIsNameSet(true);
+      setIsEditing(false); // Reset edit state on cancel
+    }
+  };
+
+  const sendControl = (action: 'play' | 'pause' | 'next' | 'prev') => {
+    if (action === 'play') setIsPlaying(true);
+    if (action === 'pause') setIsPlaying(false);
+    
+    if (channel) {
+      channel.send({
+        type: 'broadcast',
+        event: 'player-control',
+        payload: { action, user: userName },
+      });
+    }
+  };
+
+  const sendVolume = (newVolume: number) => {
+    setVolume(newVolume);
+    if (channel) {
+      channel.send({
+        type: 'broadcast',
+        event: 'player-control',
+        payload: { action: 'volume', value: newVolume },
+      });
+    }
+  };
+
+  if (!roomCode) {
+    return (
+      <div className="flex h-[100dvh] items-center justify-center bg-[#0a0e17] text-white p-6 text-center flex-col gap-4">
+        <Mic2 size={48} className="text-slate-600" />
+        <h1 className="text-xl font-bold">No Room Code</h1>
+        <p className="text-slate-400">Please scan the QR code on the TV to join a party.</p>
+      </div>
+    );
+  }
+
+  if (!isNameSet) {
+    return (
+      <div className="flex h-[100dvh] items-center justify-center bg-[#0a0e17] text-white p-6">
+        <form onSubmit={handleSaveName} className="w-full max-w-sm flex flex-col items-center gap-6 bg-slate-900/50 p-8 rounded-3xl border border-slate-800 shadow-2xl">
+          <div className="w-20 h-20 bg-violet-600/20 rounded-full flex items-center justify-center mb-2">
+            <Mic2 size={40} className="text-violet-500" />
+          </div>
+          
+          <div className="text-center w-full">
+            <h1 className="text-2xl font-bold text-slate-200 mb-2">
+              {isEditing ? 'Edit your name' : "Who's singing?"}
+            </h1>
+            <p className="text-slate-400 text-sm mb-6">
+              {isEditing ? 'Change your display name for the party.' : 'Enter your name so everyone knows who added the next banger.'}
+            </p>
+            
+            <div className="relative w-full mb-6">
+              <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
+              <input 
+                type="text" 
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="Your Name..." 
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl py-4 pl-12 pr-4 text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner text-lg"
+                autoFocus
+                required
+                maxLength={20}
+              />
+            </div>
+            
+            <div className="flex flex-col gap-3">
+              <button 
+                type="submit"
+                className="w-full bg-violet-600 hover:bg-violet-500 text-white font-bold py-4 rounded-xl active:scale-95 transition-all shadow-lg shadow-violet-900/50 cursor-pointer"
+              >
+                {isEditing ? 'Save Name' : 'Join Party'}
+              </button>
+              
+              {isEditing && (
+                <button 
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="w-full text-slate-400 hover:text-white font-medium py-3 rounded-xl active:scale-95 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-[100dvh] w-full bg-[#0a0e17] text-white font-sans overflow-hidden select-none">
+      
+      {/* Header */}
+      <div className="shrink-0 p-4 bg-slate-900/80 border-b border-slate-800 flex justify-between items-center z-20">
+        <h1 className="font-bold text-lg text-violet-400 flex items-center gap-2">
+          <Mic2 size={20} />
+          Karakuki
+        </h1>
+        <div className="flex items-center gap-3">
+          
+          {/* Editable Name Pill */}
+          <button 
+            onClick={() => {
+              setIsNameSet(false);
+              setIsEditing(true);
+            }}
+            className="flex items-center gap-1.5 bg-slate-800/50 hover:bg-slate-700/50 border border-slate-700/50 px-2.5 py-1.5 rounded-lg active:scale-95 transition-all cursor-pointer text-slate-300 hover:text-white group"
+            title="Edit Name"
+          >
+            <User size={12} className="text-violet-400" />
+            <span className="text-xs font-medium truncate max-w-[70px]">{userName}</span>
+            <Edit2 size={10} className="opacity-50 group-hover:opacity-100" />
+          </button>
+
+          <div className="h-4 w-px bg-slate-700"></div>
+          
+          <div className="flex items-center gap-2">
+            <div className={`w-2 h-2 rounded-full ${status === 'connected' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></div>
+            <div className="text-xs bg-slate-800 px-3 py-1 rounded-full text-slate-300 font-mono tracking-widest font-bold">
+              {roomCode}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Scrollable Content Area */}
+      <div className="flex-1 overflow-y-auto p-4 relative z-10">
+        
+        {activeTab === 'search' && (
+          <div className="flex flex-col gap-6">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
+              <input 
+                type="text" 
+                placeholder="Search for a song..." 
+                className="w-full bg-slate-900/80 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner"
+              />
+            </div>
+            <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30">
+              <Search size={32} className="text-slate-600 mb-3" />
+              <p className="text-slate-500 text-sm font-medium">Search results will appear here.</p>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'queue' && (
+          <div className="flex flex-col h-full">
+            <h2 className="text-xl font-bold text-slate-200 mb-4">Up Next</h2>
+            <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30 min-h-[200px]">
+              <ListMusic size={32} className="text-slate-600 mb-3" />
+              <p className="text-slate-500 text-sm font-medium">The queue is empty.</p>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'player' && (
+          <div className="flex flex-col h-full items-center justify-center pb-10">
+            <div className="w-56 h-56 bg-slate-800/50 rounded-3xl mb-8 flex items-center justify-center shadow-2xl border border-slate-700/50">
+              <Mic2 size={72} className="text-slate-600" />
+            </div>
+            <h2 className="text-2xl font-bold text-slate-200">Ready to Sing?</h2>
+            <p className="text-slate-400 mt-2 text-sm">Add songs from the Search tab.</p>
+          </div>
+        )}
+
+      </div>
+
+      {/* Stacked Player */}
+      <div className="shrink-0 w-full px-4 mb-4 z-20">
+        <div className="bg-slate-900/95 border border-slate-700/50 rounded-2xl p-4 flex flex-col gap-4 shadow-xl backdrop-blur-md">
+          <div className="text-center overflow-hidden px-2">
+            <p className="text-base font-bold truncate text-slate-200">Nothing playing</p>
+            <p className="text-sm text-slate-400 truncate">Queue is empty</p>
+          </div>
+
+          <div className="flex items-center justify-center gap-8">
+            <button onClick={() => sendControl('prev')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
+              <SkipBack size={24} />
+            </button>
+            
+            <button onClick={() => sendControl(isPlaying ? 'pause' : 'play')} className="p-3.5 bg-violet-600 hover:bg-violet-500 rounded-full active:scale-95 transition-all cursor-pointer shadow-lg shadow-violet-900/50">
+              {isPlaying ? <Pause size={22} className="text-white" /> : <Play size={22} className="text-white ml-1" />}
+            </button>
+
+            <button onClick={() => sendControl('next')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
+              <SkipForward size={24} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3 px-2">
+            <Volume2 size={18} className="text-slate-500 shrink-0" />
+            <input type="range" min="0" max="100" value={volume} onChange={(e) => sendVolume(Number(e.target.value))} className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Navigation Tabs */}
+      <div className="shrink-0 w-full bg-slate-900/95 border-t border-slate-800 flex justify-around p-3 pb-8 z-50 backdrop-blur-md">
+        <button 
+          onClick={() => setActiveTab('search')}
+          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'search' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+        >
+          <Search size={22} />
+          <span className="text-[10px] font-medium">Search</span>
+        </button>
+        
+        <button 
+          onClick={() => setActiveTab('queue')}
+          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'queue' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+        >
+          <ListMusic size={22} />
+          <span className="text-[10px] font-medium">Queue</span>
+        </button>
+        
+        <button 
+          onClick={() => setActiveTab('player')}
+          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'player' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+        >
+          <PlaySquare size={22} />
+          <span className="text-[10px] font-medium">Player</span>
+        </button>
+      </div>
+
+    </div>
+  );
+}
+
+export default function RemotePage() {
+  return (
+    <Suspense fallback={
+      <div className="flex h-screen items-center justify-center bg-[#0a0e17] text-white">
+        <div className="animate-pulse flex flex-col items-center gap-4">
+          <Mic2 size={32} className="text-violet-500" />
+          <p>Connecting to room...</p>
+        </div>
+      </div>
+    }>
+      <RemoteContent />
+    </Suspense>
+  );
+}
