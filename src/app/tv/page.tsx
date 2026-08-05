@@ -1,0 +1,271 @@
+'use client';
+
+import { useEffect, useState, useRef } from 'react';
+import { supabase } from '@/lib/supabase';
+import { QRCodeSVG } from 'qrcode.react';
+import YouTube, { YouTubeEvent, YouTubeProps } from 'react-youtube';
+import { ListMusic, MonitorSmartphone, Mic2 } from 'lucide-react';
+import { RealtimeChannel } from '@supabase/supabase-js';
+
+interface QueueItem {
+  id: string;
+  room_code: string;
+  video_id: string;
+  title: string;
+  channel_title: string;
+  thumbnail_url: string;
+  added_by: string;
+  status: 'pending' | 'playing' | 'played';
+}
+
+export default function TvDisplay() {
+  const [roomCode, setRoomCode] = useState<string | null>(null);
+  const [qrUrl, setQrUrl] = useState<string>('');
+  
+  const [currentSong, setCurrentSong] = useState<QueueItem | null>(null); 
+  const [upcoming, setUpcoming] = useState<QueueItem[]>([]);
+  
+  const playerRef = useRef<any>(null);
+  const currentSongRef = useRef<QueueItem | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
+
+  const checkQueue = async (code: string) => {
+    const { data: pendingSongs, error } = await supabase
+      .from('queue_items')
+      .select('*')
+      .eq('room_code', code)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error("Error fetching queue:", error);
+      return;
+    }
+
+    if (pendingSongs) {
+      setUpcoming(pendingSongs);
+      if (!currentSongRef.current && pendingSongs.length > 0) {
+        playSong(pendingSongs[0], code);
+      }
+    }
+  };
+
+  const playSong = async (song: QueueItem, code: string) => {
+    await supabase.from('queue_items').update({ status: 'playing' }).eq('id', song.id);
+    setCurrentSong(song);
+    currentSongRef.current = song;
+    checkQueue(code);
+  };
+
+  const handleVideoEnd = async (code: string) => {
+    if (currentSongRef.current) {
+      await supabase.from('queue_items').update({ status: 'played' }).eq('id', currentSongRef.current.id);
+      setCurrentSong(null);
+      currentSongRef.current = null;
+      checkQueue(code);
+    }
+  };
+
+  useEffect(() => {
+    let roomChannel: RealtimeChannel;
+    let dbSub: RealtimeChannel; 
+
+    async function initializeRoom() {
+      const pin = Math.floor(1000 + Math.random() * 9000).toString();
+      
+      const { error } = await supabase
+        .from('rooms')
+        .insert([{ code: pin, status: 'active' }]);
+
+      if (error) {
+        console.error('Failed to create room:', error);
+        return;
+      }
+
+      setRoomCode(pin);
+      setQrUrl(`${window.location.origin}/remote?room=${pin}`);
+
+      checkQueue(pin);
+
+      dbSub = supabase.channel(`tv-db-${pin}`)
+        .on('postgres_changes', { 
+          event: '*', 
+          schema: 'public', 
+          table: 'queue_items', 
+          filter: `room_code=eq.${pin}` 
+        }, () => {
+          checkQueue(pin); 
+        })
+        .subscribe();
+
+      roomChannel = supabase.channel(`room:${pin}`);
+      
+      roomChannel
+            .on('broadcast', { event: 'player-control' }, (payload) => {
+              console.log("1. Command received from phone:", payload.payload);
+              const { action, value } = payload.payload;
+              
+              console.log("2. Is the YouTube player ready?:", !!playerRef.current);
+              
+              if (!playerRef.current && action !== 'next') {
+                console.log("3. ERROR: Action blocked because playerRef is null.");
+                return;
+              }
+
+              switch (action) {
+                case 'play':
+                  playerRef.current?.playVideo();
+                  break;
+                case 'pause':
+                  playerRef.current?.pauseVideo();
+                  break;
+                case 'volume':
+                  playerRef.current?.setVolume(value);
+                  break;
+                case 'next':
+                  handleVideoEnd(pin);
+                  break;
+                case 'replay':
+                  console.log("3. SUCCESS: Replay command matched, seeking to 0.");
+                  playerRef.current?.seekTo(0, true);
+                  playerRef.current?.playVideo();
+                  break;
+                default:
+                  console.log("3. ERROR: Unknown action received in switch:", action);
+              }
+            })
+            .subscribe();
+
+      roomChannel = supabase.channel(`room:${pin}`);
+      channelRef.current = roomChannel; 
+    }
+
+    initializeRoom();
+
+    return () => {
+      if (roomChannel) supabase.removeChannel(roomChannel);
+      if (dbSub) supabase.removeChannel(dbSub); 
+    };
+  }, []);
+
+  const playerOpts: YouTubeProps['opts'] = {
+    height: '100%',
+    width: '100%',
+    playerVars: {
+      autoplay: 1,
+      controls: 0, 
+      disablekb: 1,
+      modestbranding: 1,
+      rel: 0,              
+      iv_load_policy: 3,   
+      cc_load_policy: 0,   
+      fs: 0,              
+    },
+  };
+
+  const onPlayerReady = (event: YouTubeEvent) => {
+    console.log('Player is ready', event.target);
+    playerRef.current = event.target;
+    playerRef.current.setVolume(100);
+    
+    try {
+      playerRef.current.unloadModule('captions');
+      playerRef.current.unloadModule('cc');
+    } catch (error) {
+      console.log('Could not unload captions module', error);
+    }
+  };
+
+  if (!roomCode) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#0a0e17] text-white">
+        <h1 className="text-2xl animate-pulse">Initializing Karakuki Room...</h1>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-screen w-full bg-[#0a0e17] text-white p-4 gap-4 overflow-hidden">
+      
+      {/* Top Section: Main Video Area */}
+      <div className="flex-1 relative rounded-2xl overflow-hidden bg-black shadow-2xl border border-slate-800/50 flex items-center justify-center">
+          {currentSong ? (
+            <YouTube 
+            videoId={currentSong.video_id}
+            opts={playerOpts}
+            onReady={onPlayerReady}
+            onEnd={() => { if (roomCode) handleVideoEnd(roomCode) }}
+            onPlay={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: true } })}
+            onPause={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: false } })}
+            className="absolute inset-0 w-full h-full pointer-events-none" 
+          />
+          ) : (
+            <div className="flex flex-col items-center justify-center text-slate-400 animate-pulse">
+              <Mic2 size={72} className="mb-6 text-violet-500/50" />
+              <h2 className="text-4xl font-light tracking-wide text-white mb-3">Welcome to Karakuki</h2>
+              <p className="text-lg text-slate-300">The stage is yours.</p>
+              <p className="text-sm text-slate-500 mt-2">Scan the QR code below to reserve the first song!</p>
+            </div>
+          )}
+      </div>
+
+      {}
+      <div className="h-48 flex gap-4 shrink-0">
+        
+       {/* Left Box: Up Next Queue */}
+        <div className="flex-1 min-w-0 overflow-hidden bg-slate-900/80 rounded-2xl p-5 border border-slate-800 flex flex-col shadow-lg">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="font-bold text-lg flex items-center gap-2">
+              <ListMusic size={20} className="text-slate-300" />
+              Up Next
+              {upcoming.length > 0 && (
+                <span className="text-xs font-bold bg-slate-800 text-violet-300 px-2.5 py-0.5 rounded-full ml-1">
+                  {upcoming.length} {upcoming.length === 1 ? 'song' : 'songs'}
+                </span>
+              )}
+            </h3>
+          </div>
+          
+          {/* Dynamic Queue Area Wrapper */}
+          <div className="relative flex-1 min-h-0">
+            <div className="flex overflow-hidden pb-2 gap-4 items-center w-full h-full">
+              {upcoming.length > 0 ? (
+                upcoming.map((song, idx) => (
+                  <div key={song.id} className="flex-shrink-0 w-72 flex gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50 items-center">
+                    <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
+                      <p className="text-xs text-violet-300/80 truncate">Added by {song.added_by}</p>                    
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="w-full h-full flex items-center justify-center border-2 border-dashed border-slate-700/50 rounded-xl bg-slate-800/20">
+                  <p className="text-slate-500 text-sm font-medium">
+                    The queue is empty. Scan the QR code to add a song!
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {upcoming.length > 0 && (
+              <div className="absolute right-0 top-0 bottom-2 w-24 bg-gradient-to-l from-[#0f172a] to-transparent pointer-events-none rounded-r-xl"></div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Box: Join the Party */}
+        <div className="flex-none w-48 bg-slate-900/80 rounded-2xl p-4 border border-slate-800 flex flex-col items-center justify-center shadow-lg relative">
+          <h2 className="text-sm font-bold mb-2 text-slate-200">Join the Party</h2>
+          <div className="p-1.5 bg-white rounded-lg mb-2 shadow-inner">
+            <QRCodeSVG value={qrUrl} size={90} level="M" />
+          </div>
+          <div className="flex items-center gap-2 text-violet-300 font-bold tracking-widest text-lg bg-violet-900/30 px-3 py-1 rounded-md">
+            <MonitorSmartphone size={16} className="text-violet-400" />
+            {roomCode}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
