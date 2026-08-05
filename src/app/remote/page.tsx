@@ -1,19 +1,27 @@
 'use client';
 
 import { useEffect, useState, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical } from 'lucide-react';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical, ScanLine } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { searchYouTube, SearchResult } from '@/app/actions/youtube';
+import { Scanner } from '@yudiel/react-qr-scanner';
 
 type Tab = 'search' | 'queue';
 
 function RemoteContent() {
   const searchParams = useSearchParams();
   const roomCode = searchParams.get('room');
+  const router = useRouter(); 
   
+  const [joinCode, setJoinCode] = useState('');
+  const [isScanning, setIsScanning] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const [isChecking, setIsChecking] = useState(false);
+  const [cameraError, setCameraError] = useState(''); 
+
   const [channel, setChannel] = useState<RealtimeChannel | null>(null);
   const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -54,6 +62,51 @@ function RemoteContent() {
       console.error("Search failed", error);
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const handleManualJoin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (joinCode.length !== 4) return;
+    
+    setIsChecking(true);
+    setJoinError('');
+
+    // Check if the room exists and is active in Supabase
+    const { data, error } = await supabase
+      .from('rooms')
+      .select('code')
+      .eq('code', joinCode)
+      .eq('status', 'active')
+      .single();
+
+    setIsChecking(false);
+
+    if (data) {
+      // Room exists! Push the parameter to the URL to join
+      router.push(`/remote?room=${joinCode}`);
+    } else {
+      setJoinError('Room not found or no longer active.');
+    }
+  };
+
+  const handleScan = (text: string) => {
+    if (!text) return;
+    
+    // The TV generates a full URL (e.g., http://domain.com/remote?room=1234)
+    try {
+      const url = new URL(text);
+      const room = url.searchParams.get('room');
+      if (room) {
+        setIsScanning(false);
+        router.push(`/remote?room=${room}`);
+      } else {
+        setJoinError('Invalid Karakuki QR code.');
+        setIsScanning(false);
+      }
+    } catch (e) {
+      setJoinError('Could not read QR code.');
+      setIsScanning(false);
     }
   };
 
@@ -210,10 +263,107 @@ function RemoteContent() {
 
   if (!roomCode) {
     return (
-      <div className="flex h-[100dvh] items-center justify-center bg-[#0a0e17] text-white p-6 text-center flex-col gap-4">
-        <Mic2 size={48} className="text-slate-600" />
-        <h1 className="text-xl font-bold">No Room Code</h1>
-        <p className="text-slate-400">Please scan the QR code on the TV to join a party.</p>
+      <div className="flex h-[100dvh] items-center justify-center bg-[#0a0e17] text-white p-6">
+        <div className="w-full max-w-sm flex flex-col items-center gap-6 bg-slate-900/50 p-8 rounded-3xl border border-slate-800 shadow-2xl">
+          <div className="w-20 h-20 bg-violet-600/20 rounded-full flex items-center justify-center mb-2">
+            <Mic2 size={40} className="text-violet-500" />
+          </div>
+
+          <div className="text-center w-full">
+            <h1 className="text-2xl font-bold text-slate-200 mb-2">Join a Party</h1>
+            <p className="text-slate-400 text-sm mb-6">Scan the TV or enter the PIN to start singing.</p>
+
+            {isScanning ? (
+              <div className="w-full flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
+                {cameraError ? (
+                  <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-5 text-center flex flex-col items-center gap-3">
+                    <p className="text-red-400 text-sm font-medium">{cameraError}</p>
+                    <button 
+                      onClick={() => {
+                        setIsScanning(false);
+                        setCameraError('');
+                      }}
+                      className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-3 rounded-xl transition-all border border-slate-700"
+                    >
+                      Use PIN Code Instead
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-xl overflow-hidden border-2 border-violet-500 shadow-[0_0_15px_rgba(139,92,246,0.3)] bg-slate-950 aspect-square flex items-center justify-center">
+                      <Scanner 
+                        onScan={(result) => {
+                          if (result && result.length > 0) {
+                            handleScan(result[0].rawValue);
+                          }
+                        }}
+                        onError={(error: any) => {
+                          console.error('Scanner Error:', error);
+                          // Check if the error is permission related
+                          if (error?.name === 'NotAllowedError' || error?.kind === 'permission-denied' || error?.message?.includes('Permission')) {
+                            setCameraError('Camera access was denied by your browser. Please enable permissions or use the 4-digit code.');
+                          } else {
+                            setCameraError('Could not access the camera. Your device might require an HTTPS connection.');
+                          }
+                        }}
+                        components={{ finder: false }}
+                      />
+                    </div>
+                    <button 
+                      onClick={() => {
+                        setIsScanning(false);
+                        setCameraError('');
+                      }}
+                      className="w-full text-slate-400 hover:text-white font-medium py-3 rounded-xl transition-all cursor-pointer border border-slate-700 hover:bg-slate-800"
+                    >
+                      Cancel Scan
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleManualJoin} className="w-full flex flex-col gap-4">
+                <div>
+                  <input 
+                    type="text" 
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="4-Digit Code"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl py-4 text-center text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner text-2xl tracking-widest font-mono"
+                    required
+                  />
+                  {joinError && <p className="text-red-400 text-xs mt-2 font-medium">{joinError}</p>}
+                </div>
+
+                <button 
+                  type="submit"
+                  disabled={isChecking || joinCode.length !== 4}
+                  className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:bg-slate-700 disabled:shadow-none text-white font-bold py-4 rounded-xl active:scale-95 transition-all shadow-lg shadow-violet-900/50 cursor-pointer flex justify-center items-center gap-2"
+                >
+                  {isChecking ? <Loader2 size={20} className="animate-spin" /> : 'Enter Room'}
+                </button>
+                
+                <div className="flex items-center gap-3 my-2 opacity-50">
+                  <div className="h-px bg-slate-700 flex-1"></div>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold tracking-widest">OR</span>
+                  <div className="h-px bg-slate-700 flex-1"></div>
+                </div>
+
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setIsScanning(true);
+                    setJoinError('');
+                  }}
+                  className="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 rounded-xl active:scale-95 transition-all cursor-pointer flex justify-center items-center gap-2 border border-slate-700"
+                >
+                  <ScanLine size={20} className="text-violet-400" />
+                  Scan QR Code
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
