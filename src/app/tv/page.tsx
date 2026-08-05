@@ -201,43 +201,54 @@ export default function TvDisplay() {
       {}
       <div className="h-48 flex gap-4 shrink-0">
         
-        {/* Left Box: Up Next Queue */}
-        <div className="flex-1 bg-slate-900/80 rounded-2xl p-5 border border-slate-800 flex flex-col shadow-lg">
+       {/* Left Box: Up Next Queue */}
+        <div className="flex-1 min-w-0 overflow-hidden bg-slate-900/80 rounded-2xl p-5 border border-slate-800 flex flex-col shadow-lg">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-lg flex items-center gap-2">
               <ListMusic size={20} className="text-slate-300" />
-              Up Next 
+              Up Next
+              {upcoming.length > 0 && (
+                <span className="text-xs font-bold bg-slate-800 text-violet-300 px-2.5 py-0.5 rounded-full ml-1">
+                  {upcoming.length} {upcoming.length === 1 ? 'song' : 'songs'}
+                </span>
+              )}
             </h3>
           </div>
           
-          {/* Dynamic Queue Area */}
-          <div className="flex-1 overflow-y-auto pr-2 space-y-2">
-            {upcoming.length > 0 ? (
-              upcoming.map((song, idx) => (
-                <div key={song.id} className="flex gap-3 bg-slate-800/50 p-2 rounded-xl border border-slate-700/50 items-center">
-                  <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
-                  <div className="relative w-16 h-10 shrink-0 rounded-md overflow-hidden bg-slate-900">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={song.thumbnail_url} alt={song.title} className="w-full h-full object-cover" />
+          {/* Dynamic Queue Area Wrapper */}
+          <div className="relative flex-1 min-h-0">
+            <div className="flex overflow-hidden pb-2 gap-4 items-center w-full h-full">
+              {upcoming.length > 0 ? (
+                upcoming.map((song, idx) => (
+                  <div key={song.id} className="flex-shrink-0 w-72 flex gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50 items-center">
+                    <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
+                    <div className="relative w-16 h-10 shrink-0 rounded-md overflow-hidden bg-slate-900">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={song.thumbnail_url} alt={song.title} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
+                      <p className="text-xs text-slate-500 truncate">{song.channel_title}</p>
+                    </div>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
-                    <p className="text-xs text-slate-500 truncate">{song.channel_title}</p>
-                  </div>
+                ))
+              ) : (
+                <div className="w-full h-full flex items-center justify-center border-2 border-dashed border-slate-700/50 rounded-xl bg-slate-800/20">
+                  <p className="text-slate-500 text-sm font-medium">
+                    The queue is empty. Scan the QR code to add a song!
+                  </p>
                 </div>
-              ))
-            ) : (
-              <div className="h-full flex items-center justify-center border-2 border-dashed border-slate-700/50 rounded-xl bg-slate-800/20">
-                <p className="text-slate-500 text-sm font-medium">
-                  The queue is empty. Scan the QR code to add a song!
-                </p>
-              </div>
+              )}
+            </div>
+
+            {upcoming.length > 0 && (
+              <div className="absolute right-0 top-0 bottom-2 w-24 bg-gradient-to-l from-[#0f172a] to-transparent pointer-events-none rounded-r-xl"></div>
             )}
           </div>
         </div>
 
         {/* Right Box: Join the Party */}
-        <div className="shrink-0 bg-slate-900/80 rounded-2xl p-4 border border-slate-800 flex flex-col items-center justify-center shadow-lg relative">
+        <div className="flex-none w-48 bg-slate-900/80 rounded-2xl p-4 border border-slate-800 flex flex-col items-center justify-center shadow-lg relative">
           <h2 className="text-sm font-bold mb-2 text-slate-200">Join the Party</h2>
           <div className="p-1.5 bg-white rounded-lg mb-2 shadow-inner">
             <QRCodeSVG value={qrUrl} size={90} level="M" />
