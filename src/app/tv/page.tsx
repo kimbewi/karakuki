@@ -236,11 +236,31 @@ export default function TvDisplay() {
             className="absolute inset-0 w-full h-full pointer-events-none" 
           />
         ) : (
-          <div className="flex flex-col items-center justify-center text-slate-400 animate-pulse">
-            <Mic2 size={72} className="mb-6 text-violet-500/50" />
-            <h2 className="text-4xl font-light tracking-wide text-white mb-3">Welcome to Karakuki</h2>
-            <p className="text-lg text-slate-300">The stage is yours.</p>
-            <p className="text-sm text-slate-500 mt-2">Scan the QR code below to reserve the first song!</p>
+          <div className="flex flex-col items-center justify-center relative w-full h-full overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-violet-900/20 via-black to-black pointer-events-none"></div>
+
+            <div className="relative mb-8 animate-bounce" style={{ animationDuration: '3s' }}>
+              <div className="absolute inset-0 bg-fuchsia-500 blur-2xl opacity-20 rounded-full scale-150"></div>
+              <Mic2 size={88} className="text-fuchsia-400 drop-shadow-[0_0_25px_rgba(217,70,239,0.8)] relative z-10" />
+            </div>
+
+            <h2 className="text-5xl md:text-7xl font-black tracking-tighter mb-4 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-violet-400 to-fuchsia-400 z-10">
+              Welcome to Karakuki
+            </h2>
+
+            <p className="text-xl md:text-2xl text-slate-300 font-medium tracking-widest uppercase z-10 mb-10 drop-shadow-lg">
+              The stage is yours
+            </p>
+
+            <div className="z-10 px-8 py-3 rounded-full bg-slate-900/80 border border-violet-500/30 shadow-[0_0_30px_rgba(139,92,246,0.15)] backdrop-blur-sm flex items-center gap-3">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500"></span>
+              </span>
+              <p className="text-sm md:text-base text-slate-200 font-semibold tracking-wide">
+                Scan the QR code below to reserve the first song
+              </p>
+            </div>
           </div>
         )}
       </div>

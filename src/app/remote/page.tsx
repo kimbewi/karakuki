@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical, ScanLine } from 'lucide-react';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical, ScanLine, X } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { searchYouTube, SearchResult } from '@/app/actions/youtube';
@@ -474,13 +474,25 @@ function RemoteContent() {
           <div className="flex flex-col gap-4 h-full pb-20">
             <form onSubmit={handleSearch} className="relative shrink-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
+              
               <input 
                 type="text" 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search for a song..." 
-                className="w-full bg-slate-900/80 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner"
+                className="w-full bg-slate-900/80 border border-slate-800 rounded-xl py-3 pl-10 pr-12 text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner"
               />
+
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1.5 active:scale-95 transition-all cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X size={18} />
+                </button>
+              )}
             </form>
             
             {errorMessage && (
