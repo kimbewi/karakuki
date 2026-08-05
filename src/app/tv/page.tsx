@@ -228,7 +228,7 @@ export default function TvDisplay() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
-                      <p className="text-xs text-slate-500 truncate">{song.channel_title}</p>
+                      <p className="text-xs text-violet-300/80 truncate">Added by {song.added_by}</p>                    
                     </div>
                   </div>
                 ))
