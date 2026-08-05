@@ -27,6 +27,7 @@ export default function TvDisplay() {
   
   const playerRef = useRef<any>(null);
   const currentSongRef = useRef<QueueItem | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
 
   const checkQueue = async (code: string) => {
     const { data: pendingSongs, error } = await supabase
@@ -134,6 +135,9 @@ export default function TvDisplay() {
               }
             })
             .subscribe();
+
+      roomChannel = supabase.channel(`room:${pin}`);
+      channelRef.current = roomChannel; 
     }
 
     initializeRoom();
@@ -176,12 +180,14 @@ export default function TvDisplay() {
       <div className="flex-1 relative rounded-2xl overflow-hidden bg-black shadow-2xl border border-slate-800/50 flex items-center justify-center">
           {currentSong ? (
             <YouTube 
-              videoId={currentSong.video_id}
-              opts={playerOpts}
-              onReady={onPlayerReady}
-              onEnd={() => { if (roomCode) handleVideoEnd(roomCode) }}
-              className="absolute inset-0 w-full h-full pointer-events-none" 
-            />
+            videoId={currentSong.video_id}
+            opts={playerOpts}
+            onReady={onPlayerReady}
+            onEnd={() => { if (roomCode) handleVideoEnd(roomCode) }}
+            onPlay={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: true } })}
+            onPause={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: false } })}
+            className="absolute inset-0 w-full h-full pointer-events-none" 
+          />
           ) : (
             <div className="flex flex-col items-center justify-center text-slate-400 animate-pulse">
               <Mic2 size={72} className="mb-6 text-violet-500/50" />

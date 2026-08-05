@@ -70,6 +70,9 @@ function RemoteContent() {
     const roomChannel = supabase.channel('room:' + roomCode);
     
     roomChannel
+      .on('broadcast', { event: 'sync-status' }, (payload) => {
+        setIsPlaying(payload.payload.isPlaying);
+      })
       .subscribe((eventStatus) => {
         if (eventStatus === 'SUBSCRIBED') {
           console.log('Successfully joined room ' + roomCode);
