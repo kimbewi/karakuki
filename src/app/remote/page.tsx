@@ -215,7 +215,16 @@ function RemoteContent() {
   };
 
   const removeFromQueue = async (itemId: string) => {
-    await supabase.from('queue_items').delete().eq('id', itemId);
+    setQueue((prevQueue) => prevQueue.filter((item) => item.id !== itemId));
+
+    const { error } = await supabase
+      .from('queue_items')
+      .delete()
+      .eq('id', itemId);
+      
+    if (error) {
+      console.error('Error removing from queue:', error);
+    }
   };
 
   const handleReorder = async (newOrder: any[]) => {
