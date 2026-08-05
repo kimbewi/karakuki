@@ -7,7 +7,7 @@ import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { searchYouTube, SearchResult } from '@/app/actions/youtube';
 
-type Tab = 'search' | 'queue' | 'player';
+type Tab = 'search' | 'queue';
 
 function RemoteContent() {
   const searchParams = useSearchParams();
@@ -390,16 +390,6 @@ function RemoteContent() {
           </div>
         )}
 
-        {activeTab === 'player' && (
-          <div className="flex flex-col h-full items-center justify-center pb-10">
-            <div className="w-56 h-56 bg-slate-800/50 rounded-3xl mb-8 flex items-center justify-center shadow-2xl border border-slate-700/50">
-              <Mic2 size={72} className="text-slate-600" />
-            </div>
-            <h2 className="text-2xl font-bold text-slate-200">Ready to Sing?</h2>
-            <p className="text-slate-400 mt-2 text-sm">Add songs from the Search tab.</p>
-          </div>
-        )}
-
       </div>
 
       {}
@@ -458,14 +448,6 @@ function RemoteContent() {
         >
           <ListMusic size={22} />
           <span className="text-[10px] font-medium">Queue</span>
-        </button>
-        
-        <button 
-          onClick={() => setActiveTab('player')}
-          className={"flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer " + (activeTab === 'player' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300')}
-        >
-          <PlaySquare size={22} />
-          <span className="text-[10px] font-medium">Player</span>
         </button>
       </div>
 

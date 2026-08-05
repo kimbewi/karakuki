@@ -156,6 +156,10 @@ export default function TvDisplay() {
       controls: 0, 
       disablekb: 1,
       modestbranding: 1,
+      rel: 0,              
+      iv_load_policy: 3,   
+      cc_load_policy: 0,   
+      fs: 0,              
     },
   };
 
@@ -163,6 +167,13 @@ export default function TvDisplay() {
     console.log('Player is ready', event.target);
     playerRef.current = event.target;
     playerRef.current.setVolume(100);
+    
+    try {
+      playerRef.current.unloadModule('captions');
+      playerRef.current.unloadModule('cc');
+    } catch (error) {
+      console.log('Could not unload captions module', error);
+    }
   };
 
   if (!roomCode) {
@@ -222,10 +233,6 @@ export default function TvDisplay() {
                 upcoming.map((song, idx) => (
                   <div key={song.id} className="flex-shrink-0 w-72 flex gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50 items-center">
                     <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
-                    <div className="relative w-16 h-10 shrink-0 rounded-md overflow-hidden bg-slate-900">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={song.thumbnail_url} alt={song.title} className="w-full h-full object-cover" />
-                    </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
                       <p className="text-xs text-violet-300/80 truncate">Added by {song.added_by}</p>                    
