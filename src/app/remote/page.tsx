@@ -3,7 +3,8 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus } from 'lucide-react';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical } from 'lucide-react';
+import { Reorder } from 'framer-motion';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { searchYouTube, SearchResult } from '@/app/actions/youtube';
 
@@ -158,6 +159,29 @@ function RemoteContent() {
     }
     
     setIsAdding(null);
+  };
+
+  const removeFromQueue = async (itemId: string) => {
+    await supabase.from('queue_items').delete().eq('id', itemId);
+  };
+
+  const handleReorder = async (newOrder: any[]) => {
+    setQueue(newOrder);
+
+    const pendingSongs = newOrder.filter(item => item.status === 'pending');
+    if (pendingSongs.length <= 1) return;
+
+    const originalTimes = pendingSongs
+      .map(item => new Date(item.created_at).getTime())
+      .sort((a, b) => a - b);
+
+    for (let i = 0; i < pendingSongs.length; i++) {
+      const newTimestamp = new Date(originalTimes[i]).toISOString();
+      await supabase
+        .from('queue_items')
+        .update({ created_at: newTimestamp })
+        .eq('id', pendingSongs[i].id);
+    }
   };
 
   const sendControl = (action: 'play' | 'pause' | 'next' | 'replay') => {
@@ -353,34 +377,71 @@ function RemoteContent() {
           <div className="flex flex-col h-full pb-20">
             <h2 className="text-xl font-bold text-slate-200 mb-4 shrink-0">Up Next</h2>
             {queue.length > 0 ? (
-              <div className="flex-1 overflow-y-auto pr-1 space-y-3">
-                {queue.map((item, idx) => (
-                  <div key={item.id} className={`flex gap-3 p-2 rounded-xl border items-center shadow-sm ${item.status === 'playing' ? 'bg-violet-900/40 border-violet-700' : 'bg-slate-900/50 border-slate-800/80'}`}>
-                    <div className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-slate-800">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.thumbnail_url} alt={item.title} className="w-full h-full object-cover" />
-                    </div>
-                    
-                    <div className="flex-1 min-w-0">
-                      <h4 className={`font-medium text-sm line-clamp-2 leading-snug ${item.status === 'playing' ? 'text-violet-300' : 'text-slate-200'}`}>
-                        {item.title}
-                      </h4>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">Added by {item.added_by}</p>
-                    </div>
-                    
-                    {item.status === 'playing' ? (
-                      <div className="shrink-0 mr-2 text-violet-400 flex items-center gap-1">
-                        <Mic2 size={16} className="animate-pulse" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider">Playing</span>
-                      </div>
-                    ) : (
-                      <div className="shrink-0 w-8 text-center text-slate-500 text-xs font-medium">
+              <Reorder.Group 
+                axis="y" 
+                values={queue} 
+                onReorder={handleReorder} 
+                className="flex-1 overflow-y-auto pr-1 space-y-3"
+              >
+                {queue.map((item, idx) => {
+                  const isMine = item.added_by === userName;
+                  const isPlaying = item.status === 'playing';
+
+                  let cardStyle = 'bg-slate-900/50 border-slate-800/80';
+                  if (isPlaying) cardStyle = 'bg-violet-900/40 border-violet-700';
+                  else if (isMine) cardStyle = 'bg-slate-800/60 border-violet-500/40 shadow-violet-900/10';
+
+                  return (
+                    <Reorder.Item
+                      key={item.id}
+                      value={item}
+                      dragListener={!isPlaying} 
+                      className={`flex gap-3 p-2 rounded-xl border items-center shadow-sm transition-all select-none ${cardStyle}`}
+                    >
+                      <div className="shrink-0 w-5 text-center text-slate-500 text-xs font-medium ml-1">
                         #{idx + 1}
                       </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+
+                      <div className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-slate-800 pointer-events-none">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={item.thumbnail_url} alt={item.title} className="w-full h-full object-cover" />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <h4 className={`font-medium text-sm line-clamp-2 leading-snug ${isPlaying || isMine ? 'text-violet-300' : 'text-slate-200'}`}>
+                          {item.title}
+                        </h4>
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
+                          {isMine ? 'Added by You' : `Added by ${item.added_by}`}
+                        </p>
+                      </div>
+
+                      {isPlaying ? (
+                        <div className="shrink-0 mr-3 text-violet-400 flex items-center gap-1">
+                          <Mic2 size={16} className="animate-pulse" />
+                          <span className="text-[10px] font-bold uppercase tracking-wider">Playing</span>
+                        </div>
+                      ) : (
+                        <div className="shrink-0 flex items-center gap-1 pr-1">
+                          {isMine && (
+                            <button
+                              onClick={() => removeFromQueue(item.id)}
+                              className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg active:scale-95 transition-all cursor-pointer"
+                              title="Remove from queue"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          )}
+
+                          <div className="p-1.5 text-slate-500 active:text-violet-400 cursor-grab active:cursor-grabbing">
+                            <GripVertical size={20} />
+                          </div>
+                        </div>
+                      )}
+                    </Reorder.Item>
+                  );
+                })}
+              </Reorder.Group>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30 min-h-[200px]">
                 <ListMusic size={32} className="text-slate-600 mb-3" />
@@ -419,7 +480,7 @@ function RemoteContent() {
               {isPlaying ? <Pause size={22} className="text-white" /> : <Play size={22} className="text-white ml-1" />}
             </button>
 
-            {/* Skip Button (Sends 'next' command to trigger handleVideoEnd) */}
+            {/* Skip Button */}
             <button onClick={() => sendControl('next')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
               <SkipForward size={24} />
             </button>
