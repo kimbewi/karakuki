@@ -7,17 +7,67 @@ import YouTube, { YouTubeEvent, YouTubeProps } from 'react-youtube';
 import { ListMusic, MonitorSmartphone, Mic2 } from 'lucide-react';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
+interface QueueItem {
+  id: string;
+  room_code: string;
+  video_id: string;
+  title: string;
+  channel_title: string;
+  thumbnail_url: string;
+  added_by: string;
+  status: 'pending' | 'playing' | 'played';
+}
+
 export default function TvDisplay() {
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string>('');
   
-  // Restored to your original null state!
-  const [currentVideoId, setCurrentVideoId] = useState<string | null>(null); 
+  const [currentSong, setCurrentSong] = useState<QueueItem | null>(null); 
+  const [upcoming, setUpcoming] = useState<QueueItem[]>([]);
   
   const playerRef = useRef<any>(null);
+  const currentSongRef = useRef<QueueItem | null>(null);
+
+  const checkQueue = async (code: string) => {
+    const { data: pendingSongs, error } = await supabase
+      .from('queue_items')
+      .select('*')
+      .eq('room_code', code)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error("Error fetching queue:", error);
+      return;
+    }
+
+    if (pendingSongs) {
+      setUpcoming(pendingSongs);
+      if (!currentSongRef.current && pendingSongs.length > 0) {
+        playSong(pendingSongs[0], code);
+      }
+    }
+  };
+
+  const playSong = async (song: QueueItem, code: string) => {
+    await supabase.from('queue_items').update({ status: 'playing' }).eq('id', song.id);
+    setCurrentSong(song);
+    currentSongRef.current = song;
+    checkQueue(code);
+  };
+
+  const handleVideoEnd = async (code: string) => {
+    if (currentSongRef.current) {
+      await supabase.from('queue_items').update({ status: 'played' }).eq('id', currentSongRef.current.id);
+      setCurrentSong(null);
+      currentSongRef.current = null;
+      checkQueue(code);
+    }
+  };
 
   useEffect(() => {
     let roomChannel: RealtimeChannel;
+    let dbSub: RealtimeChannel; 
 
     async function initializeRoom() {
       const pin = Math.floor(1000 + Math.random() * 9000).toString();
@@ -34,39 +84,63 @@ export default function TvDisplay() {
       setRoomCode(pin);
       setQrUrl(`${window.location.origin}/remote?room=${pin}`);
 
-      // Set up the listener for the remote control broadcasts
+      checkQueue(pin);
+
+      dbSub = supabase.channel(`tv-db-${pin}`)
+        .on('postgres_changes', { 
+          event: '*', 
+          schema: 'public', 
+          table: 'queue_items', 
+          filter: `room_code=eq.${pin}` 
+        }, () => {
+          checkQueue(pin); 
+        })
+        .subscribe();
+
       roomChannel = supabase.channel(`room:${pin}`);
       
       roomChannel
-        .on('broadcast', { event: 'player-control' }, (payload) => {
-          console.log("Command received from phone:", payload.payload);
-          
-          const { action, value } = payload.payload;
-          
-          if (!playerRef.current) return;
+            .on('broadcast', { event: 'player-control' }, (payload) => {
+              console.log("1. Command received from phone:", payload.payload);
+              const { action, value } = payload.payload;
+              
+              console.log("2. Is the YouTube player ready?:", !!playerRef.current);
+              
+              if (!playerRef.current && action !== 'next') {
+                console.log("3. ERROR: Action blocked because playerRef is null.");
+                return;
+              }
 
-          switch (action) {
-            case 'play':
-              playerRef.current.playVideo();
-              break;
-            case 'pause':
-              playerRef.current.pauseVideo();
-              break;
-            case 'volume':
-              playerRef.current.setVolume(value);
-              break;
-          }
-        })
-        .subscribe();
+              switch (action) {
+                case 'play':
+                  playerRef.current?.playVideo();
+                  break;
+                case 'pause':
+                  playerRef.current?.pauseVideo();
+                  break;
+                case 'volume':
+                  playerRef.current?.setVolume(value);
+                  break;
+                case 'next':
+                  handleVideoEnd(pin);
+                  break;
+                case 'replay':
+                  console.log("3. SUCCESS: Replay command matched, seeking to 0.");
+                  playerRef.current?.seekTo(0, true);
+                  playerRef.current?.playVideo();
+                  break;
+                default:
+                  console.log("3. ERROR: Unknown action received in switch:", action);
+              }
+            })
+            .subscribe();
     }
 
     initializeRoom();
 
-    // Correctly placed cleanup function!
     return () => {
-      if (roomChannel) {
-        supabase.removeChannel(roomChannel);
-      }
+      if (roomChannel) supabase.removeChannel(roomChannel);
+      if (dbSub) supabase.removeChannel(dbSub); 
     };
   }, []);
 
@@ -100,11 +174,12 @@ export default function TvDisplay() {
       
       {/* Top Section: Main Video Area */}
       <div className="flex-1 relative rounded-2xl overflow-hidden bg-black shadow-2xl border border-slate-800/50 flex items-center justify-center">
-          {currentVideoId ? (
+          {currentSong ? (
             <YouTube 
-              videoId={currentVideoId} 
-              opts={playerOpts} 
-              onReady={onPlayerReady} 
+              videoId={currentSong.video_id}
+              opts={playerOpts}
+              onReady={onPlayerReady}
+              onEnd={() => { if (roomCode) handleVideoEnd(roomCode) }}
               className="absolute inset-0 w-full h-full pointer-events-none" 
             />
           ) : (
@@ -117,7 +192,7 @@ export default function TvDisplay() {
           )}
       </div>
 
-      {/* Bottom Section: Split Layout */}
+      {}
       <div className="h-48 flex gap-4 shrink-0">
         
         {/* Left Box: Up Next Queue */}
@@ -130,10 +205,28 @@ export default function TvDisplay() {
           </div>
           
           {/* Dynamic Queue Area */}
-          <div className="flex-1 flex items-center justify-center border-2 border-dashed border-slate-700/50 rounded-xl bg-slate-800/20">
-            <p className="text-slate-500 text-sm font-medium">
-              The queue is empty. Scan the QR code to add a song!
-            </p>
+          <div className="flex-1 overflow-y-auto pr-2 space-y-2">
+            {upcoming.length > 0 ? (
+              upcoming.map((song, idx) => (
+                <div key={song.id} className="flex gap-3 bg-slate-800/50 p-2 rounded-xl border border-slate-700/50 items-center">
+                  <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
+                  <div className="relative w-16 h-10 shrink-0 rounded-md overflow-hidden bg-slate-900">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={song.thumbnail_url} alt={song.title} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
+                    <p className="text-xs text-slate-500 truncate">{song.channel_title}</p>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="h-full flex items-center justify-center border-2 border-dashed border-slate-700/50 rounded-xl bg-slate-800/20">
+                <p className="text-slate-500 text-sm font-medium">
+                  The queue is empty. Scan the QR code to add a song!
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

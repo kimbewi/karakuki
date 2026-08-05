@@ -3,8 +3,9 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, SkipBack, Mic2, Volume2, User, Edit2 } from 'lucide-react';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus } from 'lucide-react';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { searchYouTube, SearchResult } from '@/app/actions/youtube';
 
 type Tab = 'search' | 'queue' | 'player';
 
@@ -22,6 +23,39 @@ function RemoteContent() {
   const [isNameSet, setIsNameSet] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
+  // Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  // Queue State
+  const [queue, setQueue] = useState<any[]>([]);
+  const [isAdding, setIsAdding] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Helper to format YouTube duration
+  const formatDuration = (seconds: number) => {
+    if (!seconds) return '0:00';
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return m + ':' + s.toString().padStart(2, '0');
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    
+    setIsSearching(true);
+    try {
+      const results = await searchYouTube(searchQuery);
+      setSearchResults(results);
+    } catch (error) {
+      console.error("Search failed", error);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
   useEffect(() => {
     const savedName = localStorage.getItem('karakuki_name');
     if (savedName) {
@@ -33,12 +67,12 @@ function RemoteContent() {
   useEffect(() => {
     if (!roomCode) return;
 
-    const roomChannel = supabase.channel(`room:${roomCode}`);
+    const roomChannel = supabase.channel('room:' + roomCode);
     
     roomChannel
       .subscribe((eventStatus) => {
         if (eventStatus === 'SUBSCRIBED') {
-          console.log(`Successfully joined room ${roomCode}`);
+          console.log('Successfully joined room ' + roomCode);
           setChannel(roomChannel);
           setStatus('connected');
         } else if (eventStatus === 'CHANNEL_ERROR') {
@@ -46,8 +80,34 @@ function RemoteContent() {
         }
       });
 
+    // Fetch initial queue
+    const fetchQueue = async () => {
+      const { data } = await supabase
+        .from('queue_items')
+        .select('*')
+        .eq('room_code', roomCode)
+        .in('status', ['pending', 'playing'])
+        .order('created_at', { ascending: true });
+      if (data) setQueue(data);
+    };
+    
+    fetchQueue();
+
+    // Subscribe to queue changes
+    const queueChannel = supabase.channel('queue:' + roomCode)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'queue_items',
+        filter: `room_code=eq.${roomCode}`
+      }, () => {
+        fetchQueue();
+      })
+      .subscribe();
+
     return () => {
       supabase.removeChannel(roomChannel);
+      supabase.removeChannel(queueChannel);
     };
   }, [roomCode]);
 
@@ -58,7 +118,7 @@ function RemoteContent() {
       localStorage.setItem('karakuki_name', finalName);
       setUserName(finalName);
       setIsNameSet(true);
-      setIsEditing(false); 
+      setIsEditing(false);
     }
   };
 
@@ -67,11 +127,37 @@ function RemoteContent() {
     if (savedName) {
       setUserName(savedName);
       setIsNameSet(true);
-      setIsEditing(false); // Reset edit state on cancel
+      setIsEditing(false);
     }
   };
 
-  const sendControl = (action: 'play' | 'pause' | 'next' | 'prev') => {
+  const addToQueue = async (video: SearchResult) => {
+    if (!roomCode || !userName) return;
+    
+    setIsAdding(video.id);
+    setErrorMessage(null); 
+
+    const { error } = await supabase
+      .from('queue_items')
+      .insert({
+        room_code: roomCode,
+        video_id: video.id,
+        title: video.title,
+        channel_title: video.channel,
+        thumbnail_url: video.thumbnail,
+        added_by: userName,
+        status: 'pending'
+      });
+
+    if (error) {
+      console.error('Error adding to queue:', error);
+      setErrorMessage(error.message); 
+    }
+    
+    setIsAdding(null);
+  };
+
+  const sendControl = (action: 'play' | 'pause' | 'next' | 'replay') => {
     if (action === 'play') setIsPlaying(true);
     if (action === 'pause') setIsPlaying(false);
     
@@ -170,7 +256,6 @@ function RemoteContent() {
         </h1>
         <div className="flex items-center gap-3">
           
-          {/* Editable Name Pill */}
           <button 
             onClick={() => {
               setIsNameSet(false);
@@ -187,7 +272,7 @@ function RemoteContent() {
           <div className="h-4 w-px bg-slate-700"></div>
           
           <div className="flex items-center gap-2">
-            <div className={`w-2 h-2 rounded-full ${status === 'connected' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></div>
+            <div className={"w-2 h-2 rounded-full " + (status === 'connected' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse')}></div>
             <div className="text-xs bg-slate-800 px-3 py-1 rounded-full text-slate-300 font-mono tracking-widest font-bold">
               {roomCode}
             </div>
@@ -198,30 +283,107 @@ function RemoteContent() {
       {/* Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto p-4 relative z-10">
         
+        {}
         {activeTab === 'search' && (
-          <div className="flex flex-col gap-6">
-            <div className="relative">
+          <div className="flex flex-col gap-4 h-full pb-20">
+            <form onSubmit={handleSearch} className="relative shrink-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
               <input 
                 type="text" 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search for a song..." 
                 className="w-full bg-slate-900/80 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-violet-500 transition-colors shadow-inner"
               />
-            </div>
-            <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30">
-              <Search size={32} className="text-slate-600 mb-3" />
-              <p className="text-slate-500 text-sm font-medium">Search results will appear here.</p>
+            </form>
+            
+            {errorMessage && (
+              <div className="bg-red-500/20 border border-red-500 text-red-300 p-3 rounded-xl text-sm mb-2 shrink-0">
+                <strong>Error:</strong> {errorMessage}
+                <br />
+                <span className="text-xs opacity-80">Did the TV app save this Room Code in the Supabase 'rooms' table?</span>
+              </div>
+            )}
+            
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+              {isSearching ? (
+                <div className="flex flex-col items-center justify-center h-48 text-violet-400">
+                  <Loader2 size={32} className="animate-spin mb-3" />
+                  <p className="text-sm font-medium text-slate-400">Searching YouTube...</p>
+                </div>
+              ) : searchResults.length > 0 ? (
+                searchResults.map((video) => (
+                  <div key={video.id} className="flex gap-3 bg-slate-900/50 p-2 rounded-xl border border-slate-800/80 items-center shadow-sm">
+                    <div className="relative w-24 h-16 shrink-0 rounded-lg overflow-hidden bg-slate-800">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={video.thumbnail} alt={video.title} className="w-full h-full object-cover" />
+                      <div className="absolute bottom-1 right-1 bg-black/80 text-[10px] px-1.5 py-0.5 rounded text-white font-medium">
+                        {formatDuration(video.duration)}
+                      </div>
+                    </div>
+                    
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-medium text-sm text-slate-200 line-clamp-2 leading-snug">{video.title}</h4>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">{video.channel}</p>
+                    </div>
+                    
+                    <button 
+                      onClick={() => addToQueue(video)}
+                      disabled={isAdding === video.id}
+                      className="shrink-0 w-10 h-10 bg-violet-600/20 text-violet-400 hover:bg-violet-600 hover:text-white rounded-full flex items-center justify-center active:scale-95 transition-all mr-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isAdding === video.id ? <Loader2 size={20} className="animate-spin" /> : <Plus size={20} />}
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30">
+                  <Search size={32} className="text-slate-600 mb-3" />
+                  <p className="text-slate-500 text-sm font-medium">Search results will appear here.</p>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {activeTab === 'queue' && (
-          <div className="flex flex-col h-full">
-            <h2 className="text-xl font-bold text-slate-200 mb-4">Up Next</h2>
-            <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30 min-h-[200px]">
-              <ListMusic size={32} className="text-slate-600 mb-3" />
-              <p className="text-slate-500 text-sm font-medium">The queue is empty.</p>
-            </div>
+          <div className="flex flex-col h-full pb-20">
+            <h2 className="text-xl font-bold text-slate-200 mb-4 shrink-0">Up Next</h2>
+            {queue.length > 0 ? (
+              <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+                {queue.map((item, idx) => (
+                  <div key={item.id} className={`flex gap-3 p-2 rounded-xl border items-center shadow-sm ${item.status === 'playing' ? 'bg-violet-900/40 border-violet-700' : 'bg-slate-900/50 border-slate-800/80'}`}>
+                    <div className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-slate-800">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={item.thumbnail_url} alt={item.title} className="w-full h-full object-cover" />
+                    </div>
+                    
+                    <div className="flex-1 min-w-0">
+                      <h4 className={`font-medium text-sm line-clamp-2 leading-snug ${item.status === 'playing' ? 'text-violet-300' : 'text-slate-200'}`}>
+                        {item.title}
+                      </h4>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">Added by {item.added_by}</p>
+                    </div>
+                    
+                    {item.status === 'playing' ? (
+                      <div className="shrink-0 mr-2 text-violet-400 flex items-center gap-1">
+                        <Mic2 size={16} className="animate-pulse" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider">Playing</span>
+                      </div>
+                    ) : (
+                      <div className="shrink-0 w-8 text-center text-slate-500 text-xs font-medium">
+                        #{idx + 1}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30 min-h-[200px]">
+                <ListMusic size={32} className="text-slate-600 mb-3" />
+                <p className="text-slate-500 text-sm font-medium">The queue is empty.</p>
+              </div>
+            )}
           </div>
         )}
 
@@ -237,23 +399,34 @@ function RemoteContent() {
 
       </div>
 
+      {}
       {/* Stacked Player */}
       <div className="shrink-0 w-full px-4 mb-4 z-20">
         <div className="bg-slate-900/95 border border-slate-700/50 rounded-2xl p-4 flex flex-col gap-4 shadow-xl backdrop-blur-md">
           <div className="text-center overflow-hidden px-2">
-            <p className="text-base font-bold truncate text-slate-200">Nothing playing</p>
-            <p className="text-sm text-slate-400 truncate">Queue is empty</p>
+            <p className="text-base font-bold truncate text-slate-200">
+              {queue.find(q => q.status === 'playing')?.title || "Nothing playing"}
+            </p>
+            <p className="text-sm text-slate-400 truncate">
+              {queue.find(q => q.status === 'playing') 
+                ? `Added by ${queue.find(q => q.status === 'playing')?.added_by}`
+                : (queue.find(q => q.status === 'pending') ? `Up next: ${queue.find(q => q.status === 'pending')?.title}` : "Queue is empty")
+              }
+            </p>
           </div>
 
           <div className="flex items-center justify-center gap-8">
-            <button onClick={() => sendControl('prev')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
-              <SkipBack size={24} />
+            {/* Replay Button */}
+            <button onClick={() => sendControl('replay')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
+              <RotateCcw size={24} />
             </button>
             
+            {/* Play/Pause Button */}
             <button onClick={() => sendControl(isPlaying ? 'pause' : 'play')} className="p-3.5 bg-violet-600 hover:bg-violet-500 rounded-full active:scale-95 transition-all cursor-pointer shadow-lg shadow-violet-900/50">
               {isPlaying ? <Pause size={22} className="text-white" /> : <Play size={22} className="text-white ml-1" />}
             </button>
 
+            {/* Skip Button (Sends 'next' command to trigger handleVideoEnd) */}
             <button onClick={() => sendControl('next')} className="p-2 text-slate-400 hover:text-slate-200 active:scale-95 transition-all cursor-pointer">
               <SkipForward size={24} />
             </button>
@@ -270,7 +443,7 @@ function RemoteContent() {
       <div className="shrink-0 w-full bg-slate-900/95 border-t border-slate-800 flex justify-around p-3 pb-8 z-50 backdrop-blur-md">
         <button 
           onClick={() => setActiveTab('search')}
-          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'search' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+          className={"flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer " + (activeTab === 'search' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300')}
         >
           <Search size={22} />
           <span className="text-[10px] font-medium">Search</span>
@@ -278,7 +451,7 @@ function RemoteContent() {
         
         <button 
           onClick={() => setActiveTab('queue')}
-          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'queue' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+          className={"flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer " + (activeTab === 'queue' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300')}
         >
           <ListMusic size={22} />
           <span className="text-[10px] font-medium">Queue</span>
@@ -286,7 +459,7 @@ function RemoteContent() {
         
         <button 
           onClick={() => setActiveTab('player')}
-          className={`flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer ${activeTab === 'player' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300'}`}
+          className={"flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer " + (activeTab === 'player' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300')}
         >
           <PlaySquare size={22} />
           <span className="text-[10px] font-medium">Player</span>
