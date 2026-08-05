@@ -28,6 +28,7 @@ export default function TvDisplay() {
   const playerRef = useRef<any>(null);
   const currentSongRef = useRef<QueueItem | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const isTransitioningRef = useRef<boolean>(false);
 
   const checkQueue = async (code: string) => {
     const { data: pendingSongs, error } = await supabase
@@ -44,25 +45,57 @@ export default function TvDisplay() {
 
     if (pendingSongs) {
       setUpcoming(pendingSongs);
-      if (!currentSongRef.current && pendingSongs.length > 0) {
+      if (!currentSongRef.current && !isTransitioningRef.current && pendingSongs.length > 0) {
         playSong(pendingSongs[0], code);
       }
     }
   };
 
   const playSong = async (song: QueueItem, code: string) => {
-    await supabase.from('queue_items').update({ status: 'playing' }).eq('id', song.id);
+    isTransitioningRef.current = true;
+    
+    await supabase
+      .from('queue_items')
+      .update({ status: 'playing' })
+      .eq('id', song.id);
+
     setCurrentSong(song);
     currentSongRef.current = song;
+    isTransitioningRef.current = false;
+    
     checkQueue(code);
   };
 
   const handleVideoEnd = async (code: string) => {
-    if (currentSongRef.current) {
-      await supabase.from('queue_items').update({ status: 'played' }).eq('id', currentSongRef.current.id);
+    if (currentSongRef.current && !isTransitioningRef.current) {
+      isTransitioningRef.current = true;
+      const songToFinish = currentSongRef.current;
+      
       setCurrentSong(null);
       currentSongRef.current = null;
+
+      await supabase
+        .from('queue_items')
+        .update({ status: 'played' })
+        .eq('id', songToFinish.id);
+
+      isTransitioningRef.current = false;
       checkQueue(code);
+    }
+  };
+
+  const onPlayerError = (event: YouTubeEvent) => {
+    console.warn(`YouTube Player Error (Code ${event.data}): Skipping unplayable track.`);
+    if (roomCode && currentSongRef.current) {
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'video-error',
+        payload: { 
+          title: currentSongRef.current.title, 
+          added_by: currentSongRef.current.added_by 
+        }
+      });
+      handleVideoEnd(roomCode);
     }
   };
 
@@ -87,57 +120,60 @@ export default function TvDisplay() {
 
       checkQueue(pin);
 
-      dbSub = supabase.channel(`tv-db-${pin}`)
+      dbSub = supabase
+        .channel(`tv-db-${pin}`)
         .on('postgres_changes', { 
           event: '*', 
           schema: 'public', 
-          table: 'queue_items', 
-          filter: `room_code=eq.${pin}` 
-        }, () => {
-          checkQueue(pin); 
+          table: 'queue_items' 
+        }, (payload) => {
+          
+          if (payload.eventType === 'DELETE') {
+            setUpcoming((prev) => prev.filter((song) => song.id !== payload.old.id));
+          } else {
+            if (payload.new && payload.new.room_code === pin) {
+              checkQueue(pin); 
+            }
+          }
+
         })
         .subscribe();
 
       roomChannel = supabase.channel(`room:${pin}`);
+      channelRef.current = roomChannel; 
       
       roomChannel
-            .on('broadcast', { event: 'player-control' }, (payload) => {
-              console.log("1. Command received from phone:", payload.payload);
-              const { action, value } = payload.payload;
-              
-              console.log("2. Is the YouTube player ready?:", !!playerRef.current);
-              
-              if (!playerRef.current && action !== 'next') {
-                console.log("3. ERROR: Action blocked because playerRef is null.");
-                return;
-              }
+        .on('broadcast', { event: 'player-control' }, (payload) => {
+          console.log("Command received from phone:", payload.payload);
+          const { action, value } = payload.payload;
+          
+          if (!playerRef.current && action !== 'next') {
+            console.warn("Action blocked: Player not ready.");
+            return;
+          }
 
-              switch (action) {
-                case 'play':
-                  playerRef.current?.playVideo();
-                  break;
-                case 'pause':
-                  playerRef.current?.pauseVideo();
-                  break;
-                case 'volume':
-                  playerRef.current?.setVolume(value);
-                  break;
-                case 'next':
-                  handleVideoEnd(pin);
-                  break;
-                case 'replay':
-                  console.log("3. SUCCESS: Replay command matched, seeking to 0.");
-                  playerRef.current?.seekTo(0, true);
-                  playerRef.current?.playVideo();
-                  break;
-                default:
-                  console.log("3. ERROR: Unknown action received in switch:", action);
-              }
-            })
-            .subscribe();
-
-      roomChannel = supabase.channel(`room:${pin}`);
-      channelRef.current = roomChannel; 
+          switch (action) {
+            case 'play':
+              playerRef.current?.playVideo();
+              break;
+            case 'pause':
+              playerRef.current?.pauseVideo();
+              break;
+            case 'volume':
+              playerRef.current?.setVolume(value);
+              break;
+            case 'next':
+              handleVideoEnd(pin);
+              break;
+            case 'replay':
+              playerRef.current?.seekTo(0, true);
+              playerRef.current?.playVideo();
+              break;
+            default:
+              console.warn("Unknown action received:", action);
+          }
+        })
+        .subscribe();
     }
 
     initializeRoom();
@@ -164,7 +200,6 @@ export default function TvDisplay() {
   };
 
   const onPlayerReady = (event: YouTubeEvent) => {
-    console.log('Player is ready', event.target);
     playerRef.current = event.target;
     playerRef.current.setVolume(100);
     
@@ -189,30 +224,51 @@ export default function TvDisplay() {
       
       {/* Top Section: Main Video Area */}
       <div className="flex-1 relative rounded-2xl overflow-hidden bg-black shadow-2xl border border-slate-800/50 flex items-center justify-center">
-          {currentSong ? (
-            <YouTube 
+        {currentSong ? (
+          <YouTube 
             videoId={currentSong.video_id}
             opts={playerOpts}
             onReady={onPlayerReady}
-            onEnd={() => { if (roomCode) handleVideoEnd(roomCode) }}
+            onEnd={() => { if (roomCode) handleVideoEnd(roomCode); }}
+            onError={onPlayerError}
             onPlay={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: true } })}
             onPause={() => channelRef.current?.send({ type: 'broadcast', event: 'sync-status', payload: { isPlaying: false } })}
             className="absolute inset-0 w-full h-full pointer-events-none" 
           />
-          ) : (
-            <div className="flex flex-col items-center justify-center text-slate-400 animate-pulse">
-              <Mic2 size={72} className="mb-6 text-violet-500/50" />
-              <h2 className="text-4xl font-light tracking-wide text-white mb-3">Welcome to Karakuki</h2>
-              <p className="text-lg text-slate-300">The stage is yours.</p>
-              <p className="text-sm text-slate-500 mt-2">Scan the QR code below to reserve the first song!</p>
+        ) : (
+          <div className="flex flex-col items-center justify-center relative w-full h-full overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-violet-900/20 via-black to-black pointer-events-none"></div>
+
+            <div className="relative mb-8 animate-bounce" style={{ animationDuration: '3s' }}>
+              <div className="absolute inset-0 bg-fuchsia-500 blur-2xl opacity-20 rounded-full scale-150"></div>
+              <Mic2 size={88} className="text-fuchsia-400 drop-shadow-[0_0_25px_rgba(217,70,239,0.8)] relative z-10" />
             </div>
-          )}
+
+            <h2 className="text-5xl md:text-7xl font-black tracking-tighter mb-4 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-violet-400 to-fuchsia-400 z-10">
+              Welcome to Karakuki
+            </h2>
+
+            <p className="text-xl md:text-2xl text-slate-300 font-medium tracking-widest uppercase z-10 mb-10 drop-shadow-lg">
+              The stage is yours
+            </p>
+
+            <div className="z-10 px-8 py-3 rounded-full bg-slate-900/80 border border-violet-500/30 shadow-[0_0_30px_rgba(139,92,246,0.15)] backdrop-blur-sm flex items-center gap-3">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500"></span>
+              </span>
+              <p className="text-sm md:text-base text-slate-200 font-semibold tracking-wide">
+                Scan the QR code below to reserve the first song
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
-      {}
+      {/* Bottom Section: Queue & Room Info */}
       <div className="h-48 flex gap-4 shrink-0">
         
-       {/* Left Box: Up Next Queue */}
+        {/* Left Box: Up Next Queue */}
         <div className="flex-1 min-w-0 overflow-hidden bg-slate-900/80 rounded-2xl p-5 border border-slate-800 flex flex-col shadow-lg">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-lg flex items-center gap-2">
