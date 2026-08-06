@@ -3,13 +3,67 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical, ScanLine, X } from 'lucide-react';
-import { Reorder } from 'framer-motion';
+import { Search, ListMusic, PlaySquare, Play, Pause, SkipForward, RotateCcw, Mic2, Volume2, User, Edit2, Loader2, Plus, Trash2, GripVertical, ScanLine, X, LogOut } from 'lucide-react';
+import { Reorder, useDragControls } from 'framer-motion';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { searchYouTube, SearchResult } from '@/app/actions/youtube';
 import { Scanner } from '@yudiel/react-qr-scanner';
 
 type Tab = 'search' | 'queue';
+
+function QueueRow({ item, idx, userName, isPlaying, onRemove }: any) {
+  const controls = useDragControls();
+  const isMine = item.added_by === userName;
+  let cardStyle = 'bg-slate-900/50 border-slate-800/80';
+  
+  if (isPlaying) cardStyle = 'bg-violet-900/40 border-violet-700';
+  else if (isMine) cardStyle = 'bg-slate-800/60 border-violet-500/40 shadow-violet-900/10';
+
+  return (
+    <Reorder.Item
+      value={item}
+      dragListener={false} 
+      dragControls={controls} 
+      className={`flex gap-3 p-2 rounded-xl border items-center shadow-sm transition-all select-none ${cardStyle}`}
+    >
+      <div className="shrink-0 w-5 text-center text-slate-500 text-xs font-medium ml-1">
+        #{idx + 1}
+      </div>
+      <div className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-slate-800 pointer-events-none">
+        <img src={item.thumbnail_url} alt={item.title} className="w-full h-full object-cover" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <h4 className={`font-medium text-sm line-clamp-2 leading-snug ${isPlaying || isMine ? 'text-violet-300' : 'text-slate-200'}`}>
+          {item.title}
+        </h4>
+        <p className="text-xs text-slate-500 truncate mt-0.5">
+          {isMine ? 'Added by You' : `Added by ${item.added_by}`}
+        </p>
+      </div>
+      {isPlaying ? (
+        <div className="shrink-0 mr-3 text-violet-400 flex items-center gap-1">
+          <Mic2 size={16} className="animate-pulse" />
+          <span className="text-[10px] font-bold uppercase tracking-wider">Playing</span>
+        </div>
+      ) : (
+        <div className="shrink-0 flex items-center gap-1 pr-1">
+          {isMine && (
+            <button onClick={() => onRemove(item.id)} className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg active:scale-95 transition-all cursor-pointer">
+              <Trash2 size={18} />
+            </button>
+          )}
+          <div
+            onPointerDown={(e) => controls.start(e)}
+            style={{ touchAction: 'none' }}
+            className="p-1.5 text-slate-500 active:text-violet-400 cursor-grab active:cursor-grabbing"
+          >
+            <GripVertical size={20} />
+          </div>
+        </div>
+      )}
+    </Reorder.Item>
+  );
+}
 
 function RemoteContent() {
   const searchParams = useSearchParams();
@@ -31,6 +85,8 @@ function RemoteContent() {
   const [userName, setUserName] = useState('');
   const [isNameSet, setIsNameSet] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -462,16 +518,24 @@ function RemoteContent() {
             <div className="text-xs bg-slate-800 px-3 py-1 rounded-full text-slate-300 font-mono tracking-widest font-bold">
               {roomCode}
             </div>
+          
+            {/* Exit Party Button */}
+            <button 
+              onClick={() => setShowExitConfirm(true)}
+              className="ml-1 p-1.5 bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded-lg active:scale-95 transition-all cursor-pointer"
+              title="Exit Party"
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </div>
       </div>
 
       {/* Scrollable Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 relative z-10">
-        
+      <div className="flex-1 overflow-hidden p-4 pb-2 relative z-10 flex flex-col">        
         {}
         {activeTab === 'search' && (
-          <div className="flex flex-col gap-4 h-full pb-20">
+          <div className="flex flex-col gap-4 h-full">
             <form onSubmit={handleSearch} className="relative shrink-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
               
@@ -545,7 +609,7 @@ function RemoteContent() {
         )}
 
         {activeTab === 'queue' && (
-          <div className="flex flex-col h-full pb-20">
+          <div className="flex flex-col h-full">
             <h2 className="text-xl font-bold text-slate-200 mb-4 shrink-0">Up Next</h2>
             {queue.length > 0 ? (
               <Reorder.Group 
@@ -554,64 +618,16 @@ function RemoteContent() {
                 onReorder={handleReorder} 
                 className="flex-1 overflow-y-auto pr-1 space-y-3"
               >
-                {queue.map((item, idx) => {
-                  const isMine = item.added_by === userName;
-                  const isPlaying = item.status === 'playing';
-
-                  let cardStyle = 'bg-slate-900/50 border-slate-800/80';
-                  if (isPlaying) cardStyle = 'bg-violet-900/40 border-violet-700';
-                  else if (isMine) cardStyle = 'bg-slate-800/60 border-violet-500/40 shadow-violet-900/10';
-
-                  return (
-                    <Reorder.Item
-                      key={item.id}
-                      value={item}
-                      dragListener={!isPlaying} 
-                      className={`flex gap-3 p-2 rounded-xl border items-center shadow-sm transition-all select-none ${cardStyle}`}
-                    >
-                      <div className="shrink-0 w-5 text-center text-slate-500 text-xs font-medium ml-1">
-                        #{idx + 1}
-                      </div>
-
-                      <div className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-slate-800 pointer-events-none">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.thumbnail_url} alt={item.title} className="w-full h-full object-cover" />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <h4 className={`font-medium text-sm line-clamp-2 leading-snug ${isPlaying || isMine ? 'text-violet-300' : 'text-slate-200'}`}>
-                          {item.title}
-                        </h4>
-                        <p className="text-xs text-slate-500 truncate mt-0.5">
-                          {isMine ? 'Added by You' : `Added by ${item.added_by}`}
-                        </p>
-                      </div>
-
-                      {isPlaying ? (
-                        <div className="shrink-0 mr-3 text-violet-400 flex items-center gap-1">
-                          <Mic2 size={16} className="animate-pulse" />
-                          <span className="text-[10px] font-bold uppercase tracking-wider">Playing</span>
-                        </div>
-                      ) : (
-                        <div className="shrink-0 flex items-center gap-1 pr-1">
-                          {isMine && (
-                            <button
-                              onClick={() => removeFromQueue(item.id)}
-                              className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg active:scale-95 transition-all cursor-pointer"
-                              title="Remove from queue"
-                            >
-                              <Trash2 size={18} />
-                            </button>
-                          )}
-
-                          <div className="p-1.5 text-slate-500 active:text-violet-400 cursor-grab active:cursor-grabbing">
-                            <GripVertical size={20} />
-                          </div>
-                        </div>
-                      )}
-                    </Reorder.Item>
-                  );
-                })}
+                {queue.map((item, idx) => (
+                  <QueueRow
+                    key={item.id}
+                    item={item}
+                    idx={idx}
+                    userName={userName}
+                    isPlaying={item.status === 'playing'}
+                    onRemove={removeFromQueue}
+                  />
+                ))}
               </Reorder.Group>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-xl bg-slate-900/30 min-h-[200px]">
@@ -665,7 +681,7 @@ function RemoteContent() {
       </div>
 
       {/* Bottom Navigation Tabs */}
-      <div className="shrink-0 w-full bg-slate-900/95 border-t border-slate-800 flex justify-around p-3 pb-8 z-50 backdrop-blur-md">
+      <div className="shrink-0 w-full bg-slate-900/95 border-t border-slate-800 flex justify-around py-3 px-4 z-50 backdrop-blur-md">
         <button 
           onClick={() => setActiveTab('search')}
           className={"flex-1 flex flex-col items-center gap-1 py-2 active:scale-95 transition-colors cursor-pointer " + (activeTab === 'search' ? 'text-violet-400' : 'text-slate-500 hover:text-slate-300')}
@@ -682,6 +698,38 @@ function RemoteContent() {
           <span className="text-[10px] font-medium">Queue</span>
         </button>
       </div>
+
+      {/* Exit Confirmation Modal */}
+      {showExitConfirm && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl p-6 w-full max-w-sm shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+            <div className="w-16 h-16 bg-red-500/10 text-red-400 rounded-full flex items-center justify-center mb-4">
+              <LogOut size={32} />
+            </div>
+            <h3 className="text-xl font-bold text-white mb-2">Leave Party?</h3>
+            <p className="text-slate-400 text-sm mb-6">
+              You will need to scan the QR code or enter the PIN to rejoin the room.
+            </p>
+            <div className="flex gap-3 w-full">
+              <button
+                onClick={() => setShowExitConfirm(false)}
+                className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-medium py-3 rounded-xl transition-all cursor-pointer active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  router.push('/remote');    
+                }}
+                className="flex-1 bg-red-600 hover:bg-red-500 text-white font-medium py-3 rounded-xl transition-all cursor-pointer shadow-lg shadow-red-900/20 active:scale-95"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );
