@@ -290,8 +290,8 @@ export default function TvDisplay() {
                   <div key={song.id} className="flex-shrink-0 w-72 flex gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50 items-center">
                     <div className="text-slate-500 font-bold w-6 text-center text-sm">#{idx + 1}</div>
                     <div className="flex-1 min-w-0">
-                      <h4 className="font-medium text-sm text-slate-200 truncate">{song.title}</h4>
-                      <p className="text-xs text-violet-300/80 truncate">Added by {song.added_by}</p>                    
+                      <h4 className="font-bold text-lg text-slate-200 truncate">{song.title}</h4>
+                      <p className="text-sm text-violet-300/80 truncate">Added by {song.added_by}</p>                    
                     </div>
                   </div>
                 ))
