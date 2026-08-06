@@ -720,7 +720,7 @@ function RemoteContent() {
               <button
                 onClick={() => {
                   setShowExitConfirm(false);
-                  router.push('/remote');    
+                  window.location.href = '/remote'; 
                 }}
                 className="flex-1 bg-red-600 hover:bg-red-500 text-white font-medium py-3 rounded-xl transition-all cursor-pointer shadow-lg shadow-red-900/20 active:scale-95"
               >
