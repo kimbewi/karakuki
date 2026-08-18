@@ -2,7 +2,7 @@
 
 import { generateObject } from "ai";
 import { google } from "@ai-sdk/google";
-import { AIIntentSchema, AIIntent } from "@/lib/ai/schemas";
+import { AIIntentSchema, AIIntent, AIRecommendationSchema } from "@/lib/ai/schemas";
 import { getPartyContext, PartyContext } from "@/lib/ai/get-party-context";
 import { searchKaraokeCandidates, VideoCandidate } from "@/lib/youtube/search-candidates";
 import { supabase } from "@/lib/supabase";
@@ -64,27 +64,27 @@ CURRENT ROOM CONTEXT:
 }
 
 export async function getAIRecommendations(roomCode: string, userMessage: string) {
-  // 1. Parse the natural language intent and get the optimized search query
-  const { success, intent, error } = await parseUserIntent(roomCode, userMessage);
+  // 1. Parse intent
+  const { success, intent, error, context } = await parseUserIntent(roomCode, userMessage);
   
   if (!success || !intent?.optimized_search_query) {
     return { success: false, error: error || "Could not determine search criteria." };
   }
 
-  // 2. Fetch real YouTube karaoke videos
+  // 2. Search & Validate
   const candidates = await searchKaraokeCandidates(intent.optimized_search_query);
 
   if (candidates.length === 0) {
     return { success: false, error: "I couldn't find any playable karaoke tracks for that request." };
   }
 
-  // 3. Application Logic: Filter out duplicates to avoid recommending songs already in the queue
+  // 3. Filter duplicates
   const { data: currentQueue } = await supabase
     .from("queue_items")
     .select("video_id")
     .eq("room_code", roomCode);
 
-  const activeVideoIds = new Set(currentQueue?.map(item => item.video_id) || []);
+  const activeVideoIds = new Set(currentQueue?.map((item) => item.video_id) || []);
   
   const availableCandidates = candidates.filter(
     (song) => !activeVideoIds.has(song.videoId)
@@ -94,9 +94,47 @@ export async function getAIRecommendations(roomCode: string, userMessage: string
     return { success: false, error: "The best matches for this request are already in the queue!" };
   }
 
-  return { 
-    success: true, 
-    intent, 
-    candidates: availableCandidates 
-  };
+  // 4. AI Ranking
+  try {
+    const { object } = await generateObject({
+      model: google("gemini-1.5-flash"),
+      schema: AIRecommendationSchema,
+      system: `You are Karakuki AI, an expert karaoke DJ. 
+      Your task is to select and rank the best karaoke songs from the provided list of candidates.
+      Base your ranking on the user's original request and the current room context.
+      Limit your response to a maximum of 3 recommendations.
+      Write a short, natural, friendly explanation for why each song was chosen.`,
+      prompt: `
+        User Request: "${userMessage}"
+        Extracted Intent: ${JSON.stringify(intent)}
+        Current Room Context: ${JSON.stringify(context)}
+        
+        Available Candidates to Rank (JSON):
+        ${JSON.stringify(availableCandidates)}
+      `,
+    });
+
+    return { 
+      success: true, 
+      intent, 
+      recommendations: object.recommendations 
+    };
+
+  } catch (rankingError) {
+    console.error("[Karakuki AI] Error ranking candidates:", rankingError);
+    
+    // Fallback: If AI ranking fails, gracefully return the top 3 raw search results
+    const fallbackRecommendations = availableCandidates.slice(0, 3).map(c => ({
+      videoId: c.videoId,
+      title: c.title,
+      artist: c.channelTitle,
+      reason: "Here is a solid match we found for your request!",
+    }));
+
+    return {
+      success: true,
+      intent,
+      recommendations: fallbackRecommendations
+    };
+  }
 }

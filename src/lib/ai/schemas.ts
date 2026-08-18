@@ -46,3 +46,19 @@ export const AIIntentSchema = z.object({
 });
 
 export type AIIntent = z.infer<typeof AIIntentSchema>;
+
+export const AIRecommendationSchema = z.object({
+  recommendations: z
+    .array(
+      z.object({
+        videoId: z.string().describe("The exact videoId from the candidate list."),
+        title: z.string().describe("The clean title of the song."),
+        artist: z.string().describe("The artist of the song."),
+        reason: z.string().describe("A short, conversational explanation of why this song fits the user's request and the party vibe. Do not mention confidence scores."),
+      })
+    )
+    .max(3)
+    .describe("A ranked list of up to 3 recommended songs."),
+});
+
+export type AIRecommendation = z.infer<typeof AIRecommendationSchema>;
