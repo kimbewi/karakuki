@@ -36,21 +36,24 @@ export async function parseUserIntent(roomCode: string, userMessage: string): Pr
       ? context.recentlyPlayed.map(s => s.title).join(", ") 
       : 'No recently played songs';
 
-    // 3. Inject context into the prompt
     const systemPrompt = `You are Karakuki AI, an intelligent karaoke DJ assistant.
-Your task is to analyze natural language song requests and extract structured criteria for a YouTube karaoke search.
-You are given the current context of the karaoke room. If the user asks for "something similar to what's playing", "what should I sing?", or references the current vibe, use the context to determine the best genre, mood, or artist.
-Always generate an 'optimized_search_query' that appends the word 'karaoke'.
-Never make up song recommendations directly in this step; only extract the user's intent.
+    Your task is to analyze natural language song requests and extract structured criteria for a YouTube karaoke search.
 
-CURRENT ROOM CONTEXT:
-- Currently Playing: ${currentSongInfo}
-- Up Next (Queue): ${queueInfo}
-- Recently Played: ${recentInfo}`;
+    SEARCH QUERY RULES:
+    1. Always append the word 'karaoke' to 'optimized_search_query'.
+    2. CRITICAL FOR SIMILAR SONGS: If the user asks for songs "similar to", "like", or "in the style of" a specific song/artist (e.g., "songs like Party in the USA" or "something like Numb"):
+    - DO NOT include the reference song title in the search query.
+    - Instead, search for 2-3 similar artists, musical peers, or the exact vibe/genre (e.g., "Katy Perry Carly Rae Jepsen upbeat pop karaoke" or "Linkin Park Evanescence 2000s rock karaoke").
+    3. For vague requests or party vibe requests, use the CURRENT ROOM CONTEXT to pick relevant artists/genres.
+
+    CURRENT ROOM CONTEXT:
+    - Currently Playing: ${currentSongInfo}
+    - Up Next (Queue): ${queueInfo}
+    - Recently Played: ${recentInfo}`;
 
     // 4. Generate structured output using Gemini
     const { object } = await generateObject({
-      model: google("gemini-1.5-flash"),
+      model: google("gemini-3.5-flash"),
       schema: AIIntentSchema,
       system: systemPrompt,
       prompt: userMessage.trim(),
@@ -97,7 +100,7 @@ export async function getAIRecommendations(roomCode: string, userMessage: string
   // 4. AI Ranking
   try {
     const { object } = await generateObject({
-      model: google("gemini-1.5-flash"),
+      model: google("gemini-3.5-flash"),
       schema: AIRecommendationSchema,
       system: `You are Karakuki AI, an expert karaoke DJ. 
       Your task is to select and rank the best karaoke songs from the provided list of candidates.
@@ -128,7 +131,6 @@ export async function getAIRecommendations(roomCode: string, userMessage: string
       videoId: c.videoId,
       title: c.title,
       artist: c.channelTitle,
-      reason: "Here is a solid match we found for your request!",
     }));
 
     return {
