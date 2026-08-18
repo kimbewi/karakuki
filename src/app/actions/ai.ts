@@ -4,6 +4,8 @@ import { generateObject } from "ai";
 import { google } from "@ai-sdk/google";
 import { AIIntentSchema, AIIntent } from "@/lib/ai/schemas";
 import { getPartyContext, PartyContext } from "@/lib/ai/get-party-context";
+import { searchKaraokeCandidates, VideoCandidate } from "@/lib/youtube/search-candidates";
+import { supabase } from "@/lib/supabase";
 
 interface ParseIntentResult {
   success: boolean;
@@ -59,4 +61,42 @@ CURRENT ROOM CONTEXT:
     console.error("[Karakuki AI] Error parsing intent:", error);
     return { success: false, error: "Failed to process the song request." };
   }
+}
+
+export async function getAIRecommendations(roomCode: string, userMessage: string) {
+  // 1. Parse the natural language intent and get the optimized search query
+  const { success, intent, error } = await parseUserIntent(roomCode, userMessage);
+  
+  if (!success || !intent?.optimized_search_query) {
+    return { success: false, error: error || "Could not determine search criteria." };
+  }
+
+  // 2. Fetch real YouTube karaoke videos
+  const candidates = await searchKaraokeCandidates(intent.optimized_search_query);
+
+  if (candidates.length === 0) {
+    return { success: false, error: "I couldn't find any playable karaoke tracks for that request." };
+  }
+
+  // 3. Application Logic: Filter out duplicates to avoid recommending songs already in the queue
+  const { data: currentQueue } = await supabase
+    .from("queue_items")
+    .select("video_id")
+    .eq("room_code", roomCode);
+
+  const activeVideoIds = new Set(currentQueue?.map(item => item.video_id) || []);
+  
+  const availableCandidates = candidates.filter(
+    (song) => !activeVideoIds.has(song.videoId)
+  );
+
+  if (availableCandidates.length === 0) {
+    return { success: false, error: "The best matches for this request are already in the queue!" };
+  }
+
+  return { 
+    success: true, 
+    intent, 
+    candidates: availableCandidates 
+  };
 }
