@@ -39,6 +39,10 @@ export const AIIntentSchema = z.object({
     .boolean()
     .default(false)
     .describe("Whether the request is for two or more people singing together."),
+    
+  optimized_search_query: z
+    .string()
+    .describe("The exact search string to query on YouTube. Must include the word 'karaoke' (e.g., 'Linkin Park Numb karaoke', 'easy OPM pop karaoke')."),
 });
 
 export type AIIntent = z.infer<typeof AIIntentSchema>;
