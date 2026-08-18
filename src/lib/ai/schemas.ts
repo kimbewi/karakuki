@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+export const AIIntentSchema = z.object({
+  intent: z.enum([
+    "recommendation",
+    "search",
+    "similar_song",
+    "mood",
+    "era",
+    "difficulty",
+    "duet",
+  ]).describe("The core goal of the user's request."),
+
+  reference_song: z
+    .string()
+    .nullable()
+    .describe("A specific song title mentioned by the user, if any."),
+  artist: z
+    .string()
+    .nullable()
+    .describe("A specific artist mentioned by the user, if any."),
+  genre: z
+    .string()
+    .nullable()
+    .describe("The musical genre requested (e.g., rock, pop, opm)."),
+  mood: z
+    .string()
+    .nullable()
+    .describe("The emotional tone or vibe requested (e.g., energetic, romantic, chill)."),
+  difficulty: z
+    .enum(["easy", "medium", "hard", "unknown"])
+    .default("unknown")
+    .describe("The vocal difficulty level requested."),
+  language: z
+    .string()
+    .nullable()
+    .describe("The language or regional origin (e.g., Tagalog, English, OPM, K-pop)."),
+  duet: z
+    .boolean()
+    .default(false)
+    .describe("Whether the request is for two or more people singing together."),
+});
+
+export type AIIntent = z.infer<typeof AIIntentSchema>;

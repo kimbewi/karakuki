@@ -9,9 +9,11 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.44",
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.112.0",
     "@yudiel/react-qr-scanner": "^2.6.0",
+    "ai": "^7.0.66",
     "clsx": "^2.1.1",
     "framer-motion": "^13.0.0",
     "lucide-react": "^1.28.0",
@@ -21,7 +23,8 @@
     "react-dom": "19.2.4",
     "react-youtube": "^10.1.0",
     "tailwind-merge": "^3.6.0",
-    "youtube-sr": "^4.3.12"
+    "youtube-sr": "^4.3.12",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
