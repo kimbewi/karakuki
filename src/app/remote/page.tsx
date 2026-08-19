@@ -614,7 +614,7 @@ function RemoteContent() {
               className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gradient-to-r from-violet-900/60 to-fuchsia-900/60 hover:from-violet-800/80 hover:to-fuchsia-800/80 border border-violet-500/30 hover:border-violet-500/60 rounded-xl text-white font-medium text-sm transition-all shadow-lg active:scale-98 cursor-pointer shrink-0"
             >
               <Sparkles size={16} className="text-violet-400" />
-              <span>Ask Karakuki AI</span>
+              <span>Ask KukAI</span>
             </button>
 
             {errorMessage && (

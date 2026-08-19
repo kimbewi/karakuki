@@ -100,7 +100,7 @@ export default function AIAssistant({
       <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-900/60">
         <div className="flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-violet-400" />
-          <h2 className="font-bold text-lg text-slate-100">Karakuki AI</h2>
+          <h2 className="font-bold text-lg text-slate-100">KukAI</h2>
         </div>
         <button
           onClick={onClose}
