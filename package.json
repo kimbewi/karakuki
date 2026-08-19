@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.44",
+    "@ai-sdk/groq": "^4.0.28",
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.112.0",
     "@yudiel/react-qr-scanner": "^2.6.0",
