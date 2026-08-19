@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Mic2, Tv, Smartphone, Sparkles, Zap, Users } from 'lucide-react';
+import { Mic2, Tv, Smartphone, Sparkles, Zap, Users, Music2, Disc3 } from 'lucide-react';
 
 export default function LandingPage() {
   return (
@@ -34,7 +34,7 @@ export default function LandingPage() {
 
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/50 border border-slate-700/50 text-cyan-400 text-xs font-bold tracking-widest uppercase mb-8 z-10">
           <Sparkles size={14} />
-          The Ultimate Smart Karaoke
+          AI-Powered Karaoke Experience
         </div>
 
         <h1 className="text-5xl md:text-7xl font-black tracking-tighter mb-6 text-transparent bg-clip-text bg-gradient-to-br from-white via-slate-200 to-slate-500 z-10 leading-tight">
@@ -69,39 +69,52 @@ export default function LandingPage() {
       </main>
 
       {/* Features Section */}
-      <section className="bg-slate-900/50 border-t border-slate-800 py-24">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-3 gap-8">
-          
-          <div className="flex flex-col items-center text-center p-6 bg-slate-900 rounded-3xl border border-slate-800 shadow-lg">
-            <div className="w-14 h-14 bg-cyan-500/10 text-cyan-400 flex items-center justify-center rounded-2xl mb-6">
-              <Zap size={28} />
+      <section className="max-w-6xl mx-auto px-6 pb-20 w-full relative z-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          {/* Feature 1: AI DJ Assistant */}
+          <div className="p-6 rounded-3xl bg-[#0F1424]/90 border border-purple-500/30 relative overflow-hidden group hover:border-purple-500/60 transition-all shadow-xl">
+            <div className="absolute top-0 right-0 w-28 h-28 bg-purple-600/10 blur-2xl group-hover:bg-purple-600/20 transition-all" />
+            <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center text-purple-400 mb-5">
+              <Sparkles className="w-6 h-6" />
             </div>
-            <h3 className="text-xl font-bold text-white mb-3">Instant Sync</h3>
-            <p className="text-slate-400 text-sm">
-              Real-time database connections mean the second you tap play, pause, or skip on your phone, the TV responds instantly.
+            <h3 className="text-lg font-bold text-white mb-2">AI DJ Assistant</h3>
+            <p className="text-sm text-gray-400 leading-relaxed">
+              Describe your mood, era, or difficulty in plain English or Tagalog. Karakuki AI curates matching instrumental tracks instantly.
             </p>
           </div>
 
-          <div className="flex flex-col items-center text-center p-6 bg-slate-900 rounded-3xl border border-slate-800 shadow-lg">
-            <div className="w-14 h-14 bg-violet-500/10 text-violet-400 flex items-center justify-center rounded-2xl mb-6">
-              <Users size={28} />
+          {/* Feature 2: Instant Sync */}
+          <div className="p-6 rounded-3xl bg-[#0F1424]/90 border border-gray-800/80 hover:border-gray-700 transition-all shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-5">
+              <Disc3 className="w-6 h-6" />
             </div>
-            <h3 className="text-xl font-bold text-white mb-3">Multiplayer Queue</h3>
-            <p className="text-slate-400 text-sm">
-              Everyone in the room can connect and add their favorite tracks to a shared, drag-and-drop queue.
+            <h3 className="text-lg font-bold text-white mb-2">Instant Sync</h3>
+            <p className="text-sm text-gray-400 leading-relaxed">
+              Real-time room synchronization ensures commands, skips, and volume tweaks from any phone reflect on the screen in milliseconds.
             </p>
           </div>
 
-          <div className="flex flex-col items-center text-center p-6 bg-slate-900 rounded-3xl border border-slate-800 shadow-lg">
-            <div className="w-14 h-14 bg-fuchsia-500/10 text-fuchsia-400 flex items-center justify-center rounded-2xl mb-6">
-              <Mic2 size={28} />
+          {/* Feature 3: Multiplayer Queue */}
+          <div className="p-6 rounded-3xl bg-[#0F1424]/90 border border-gray-800/80 hover:border-gray-700 transition-all shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-5">
+              <Users className="w-6 h-6" />
             </div>
-            <h3 className="text-xl font-bold text-white mb-3">Endless Library</h3>
-            <p className="text-slate-400 text-sm">
-              Powered by YouTube search, giving you access to millions of instrumentals, lyric videos, and acoustic covers.
+            <h3 className="text-lg font-bold text-white mb-2">Multiplayer Queue</h3>
+            <p className="text-sm text-gray-400 leading-relaxed">
+              Everyone in the room can add songs, reorder priorities, and view what’s up next right from their own mobile browser.
             </p>
           </div>
 
+          {/* Feature 4: Verified Backing Tracks */}
+          <div className="p-6 rounded-3xl bg-[#0F1424]/90 border border-gray-800/80 hover:border-gray-700 transition-all shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-pink-500/10 border border-pink-500/20 flex items-center justify-center text-pink-400 mb-5">
+              <Music2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-white mb-2">Pure Karaoke Tracks</h3>
+            <p className="text-sm text-gray-400 leading-relaxed">
+              Automated video verification filters out official music videos and standard lyrics to deliver clean, embeddable karaoke backings.
+            </p>
+          </div>
         </div>
       </section>
 
