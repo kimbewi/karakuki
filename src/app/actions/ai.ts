@@ -23,7 +23,7 @@ async function generateWithFallback<T>(
 ) {
   try {
     return await generateObject({
-      model: google("gemini-3.5-flash"),
+      model: google("gemini-3.6-flash"),
       schema: schema,
       system: systemPrompt,
       prompt: userPrompt,
@@ -33,9 +33,9 @@ async function generateWithFallback<T>(
     
     try {
       return await generateObject({
-        model: groq("llama-3.1-8b-instant"),
+        model: groq("openai/gpt-oss-20b"),
         schema: schema,
-        system: systemPrompt,
+        system: systemPrompt + "\n\nCRITICAL JSON INSTRUCTION: Output ONLY the requested JSON data values. DO NOT output a JSON schema definition. DO NOT include keys like '$schema', 'properties', 'type', or 'required'.",
         prompt: userPrompt,
       });
     } catch (groqError) {
@@ -70,10 +70,15 @@ export async function parseUserIntent(roomCode: string, userMessage: string): Pr
 
       SEARCH QUERY RULES:
       1. Always append the word 'karaoke' to 'optimized_search_query'.
-      2. CRITICAL FOR SIMILAR SONGS: If the user asks for songs "similar to", "like", or "in the style of" a specific song/artist:
-        - DO NOT include the reference song title in the search query.
-        - Instead, search for 2-3 similar artists, musical peers, or the exact vibe/genre.
-      3. For vague requests or party vibe requests, use the CURRENT ROOM CONTEXT to pick relevant artists/genres.
+      2. ERA / DECADE / GENRE REQUESTS (e.g., "2010 party songs", "90s rock", "easy OPM"):
+        - DO NOT search for the broad phrase alone.
+        - Include 3-4 iconic artists from that genre/era to guarantee diverse results (e.g., "LMFAO Pitbull Kesha Katy Perry party karaoke" or "Nirvana Pearl Jam Green Day 90s rock karaoke").
+      3. OPEN-ENDED REQUESTS ("what should I sing", "vibe"):
+        - Search for 3-4 distinct artists matching the room vibe.
+      4. SIMILAR SONGS ("songs like X"):
+        - DO NOT include the reference song title. Search for 3 similar artists instead.
+      5. DUETS:
+        - Pick one specific famous duet song with both artists (e.g., "Lucky Jason Mraz Colbie Caillat karaoke").
 
       CURRENT ROOM CONTEXT:
       - Currently Playing: ${currentSongInfo}
@@ -125,7 +130,11 @@ export async function getAIRecommendations(roomCode: string, userMessage: string
     const systemPrompt = `You are Karakuki AI, an expert karaoke DJ. 
        Your task is to select and rank the best karaoke songs from the provided list of candidates.
        Base your ranking on the user's original request and the current room context.
-       Limit your response to a maximum of 3 recommendations.`;
+       
+       STRICT RULES:
+       1. Limit your response to a maximum of 5 recommendations.
+       2. ALL 5 RECOMMENDATIONS MUST BE COMPLETELY DIFFERENT SONGS. 
+       3. NEVER recommend the same song title twice, even if they are from different channels or artists.`;
 
     const userPrompt = `
         User Request: "${userMessage}"
@@ -151,7 +160,7 @@ export async function getAIRecommendations(roomCode: string, userMessage: string
   } catch (rankingError) {
     console.error("[Karakuki AI] Error ranking candidates:", rankingError);
     
-    const fallbackRecommendations = availableCandidates.slice(0, 3).map(c => ({
+    const fallbackRecommendations = availableCandidates.slice(0, 5).map(c => ({
       videoId: c.videoId,
       title: c.title,
       artist: c.channelTitle,
